@@ -16,7 +16,7 @@ Příprava na zkoušky ANI-ADP · FIT ČVUT · https://coldquite.github.io/ani-a
 **Oficiální zkouška max. 60, min. 30**; tréninkový model 9/13/18/20 je podle aktuálních reportů, ne závazné rozložení pro všechny termíny. Není stanovena doba v dostupné dokumentaci. Zkouška a celý předmět mají odlišné podmínky. Na webu se nehodnotí automaticky význam textu.
 
 ## Pokrok
-Intervalová škála inspirovaná Anki, nikoli FSRS: Znovu 10 min, Těžké u nové karty 30 min, Dobré o krok, Snadné o dva kroky v řadě 1/3/7/14/30/60 dní. Denní limit nových karet lze změnit. Skóre simulací nerozhoduje o intervalech. Pokrok, koncepty a záložky se zapisují výhradně v prohlížeči do klíče `ani-adp:progress:v1`. Bez automatické synchronizace; přenos přes JSON. Mazání se netýká dalších trenérů na stejném originu.
+Intervalová škála inspirovaná Anki, nikoli FSRS: Znovu 10 min, Těžké u nové karty 30 min, Dobré o krok, Snadné o dva kroky v řadě 1/3/7/14/30/60 dní. Denní limit nových karet lze změnit. Skóre simulací nerozhoduje o intervalech. Pokrok, koncepty a záložky se zapisují výhradně v prohlížeči do klíče `ani-adp:progress:v1`. Bez synchronizace mezi zařízeními; přenos přes JSON. Souběžné změny z více panelů se porovnávají s poslední uloženou verzí. Různé změny se sloučí; při konfliktu se novější uložená data nepřepíší a lze exportovat lokální kopii. V běžných prohlížečích se zápisy navíc serializují pomocí Web Locks. Bez Web Locks není načtení a zápis jednou atomickou operací, proto doporučujeme upravovat pokrok jen v jednom panelu. Mazání se netýká dalších trenérů na stejném originu.
 
 ## Vývoj a kontrola
 - `index.html`, `style.css`, `model.js`, `app.js`, `data.js`: statická aplikace, spuštění přímo nebo pomocí lokálního HTTP serveru.

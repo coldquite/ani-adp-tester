@@ -15,7 +15,7 @@ const own=(x,k)=>Object.prototype.hasOwnProperty.call(x,k);
 const finiteTime=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
 const validKey=/^[a-z0-9][a-z0-9-]{0,95}$/;
 function dateKey(n){const d=new Date(n);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
-function fresh(){return {version:VERSION,cards:dict(),drafts:dict(),examDrafts:dict(),results:[],bookmarks:dict(),settings:{newLimit:20}};}
+function fresh(){return {version:VERSION,generation:null,cards:dict(),drafts:dict(),examDrafts:dict(),results:[],bookmarks:dict(),settings:{newLimit:20}};}
 function schedule(record,grade,now){
  if(!GRADES.includes(grade))throw new Error('Neplatné hodnocení');
  if(!finiteTime(now))throw new Error('Neplatný čas');
@@ -71,6 +71,8 @@ function stats(cards,state,now){
 function validateState(raw,cardMap,examMap){
  if(!isObj(raw)||raw.version!==VERSION||!isObj(raw.cards)||!isObj(raw.settings)||!isObj(raw.drafts)||!isObj(raw.examDrafts)||!isObj(raw.bookmarks)||!Array.isArray(raw.results))throw new Error('Soubor nemá správný formát ANI-ADP.');
  const out=fresh(), unknown={cards:0,exams:0};
+ if(raw.generation!==undefined&&raw.generation!==null&&(typeof raw.generation!=='string'||!/^[a-z0-9-]{1,100}$/.test(raw.generation)))throw new Error('Neplatná generace zálohy.');
+ out.generation=raw.generation??null;
  const validCard=id=>validKey.test(id)&&own(cardMap,id)&&!cardMap[id].examOnly;
  const validExam=id=>validKey.test(id)&&own(examMap,id);
  if(![0,10,20,30,50].includes(raw.settings.newLimit))throw new Error('Neplatný denní limit.');
@@ -115,6 +117,51 @@ function validateData(data){
  }
  return errors;
 }
+
+/* Three-way reconciliation uses the last persisted snapshot, not event delivery
+   order. Disjoint fields merge. Same-field concurrent edits are never silently
+   overwritten. A deliberate reset or replacement changes generation. */
+function sameValue(a,b){
+ if(a===b)return true;
+ if(Array.isArray(a)||Array.isArray(b)){return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameValue(v,b[i]));}
+ if(isObj(a)&&isObj(b)){const ka=Object.keys(a),kb=Object.keys(b);return ka.length===kb.length&&ka.every(k=>own(b,k)&&sameValue(a[k],b[k]));}
+ return false;
+}
+function mergeProgress(base,local,remote){
+ const conflicts=[];
+ if((base.generation??null)!==(remote.generation??null)){
+   return sameValue(base,local)?{state:remote,conflicts}:{state:null,conflicts:['reset/import v jiném panelu']};
+ }
+ function field(b,l,r,path){
+   if(sameValue(l,r))return l;
+   if(sameValue(l,b))return r;
+   if(sameValue(r,b))return l;
+   conflicts.push(path);return l;
+ }
+ function map(b,l,r,path,resolve=field){
+   const out=dict();for(const k of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])){
+      const v=resolve(b[k],l[k],r[k],path+'/'+k);if(v!==undefined)out[k]=v;
+   }return out;
+ }
+ function examDraft(b,l,r,path){
+   if(sameValue(l,r)||sameValue(l,b)||sameValue(r,b))return field(b,l,r,path);
+   if(!isObj(b)||!isObj(l)||!isObj(r)||l.startedAt!==b.startedAt||r.startedAt!==b.startedAt||l.submitted!==b.submitted||r.submitted!==b.submitted)return field(b,l,r,path);
+   return {startedAt:b.startedAt,submitted:b.submitted,answers:map(b.answers,l.answers,r.answers,path+'/odpovědi'),scores:map(b.scores,l.scores,r.scores,path+'/body')};
+ }
+ function results(b,l,r){
+   if(sameValue(l,r)||sameValue(l,b)||sameValue(r,b))return field(b,l,r,'výsledky');
+   const starts=(seq,prefix)=>seq.length>=prefix.length&&prefix.every((v,i)=>sameValue(v,seq[i]));
+   if(!starts(l,b)||!starts(r,b)){conflicts.push('výsledky');return l;}
+   const out=b.concat(r.slice(b.length));
+   for(const v of l.slice(b.length)){if(!r.slice(b.length).some(x=>sameValue(v,x)))out.push(v);}
+   if(out.length>10000){conflicts.push('výsledky: dosažen limit');return l;}
+   return out;
+ }
+ const merged={version:VERSION,generation:base.generation??null,cards:map(base.cards,local.cards,remote.cards,'karty'),drafts:map(base.drafts,local.drafts,remote.drafts,'koncepty'),examDrafts:map(base.examDrafts,local.examDrafts,remote.examDrafts,'zkoušky',examDraft),results:results(base.results,local.results,remote.results),bookmarks:map(base.bookmarks,local.bookmarks,remote.bookmarks,'záložky'),settings:{newLimit:field(base.settings.newLimit,local.settings.newLimit,remote.settings.newLimit,'denní limit')}};
+ return {state:conflicts.length?null:merged,conflicts};
+}
+function modeMatches(c,mode,stateFilter){return mode==='cases'?c.type==='case':mode==='practice'&&!['weak','star'].includes(stateFilter)?c.type!=='case':true;}
+
 function makeIndex(arr){let out=dict();for(const item of arr)out[item.id]=item;return out;}
-return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,searchText,cardMatches,buildQueue,stats,validateState,examScore,validateData,makeIndex};
+return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,searchText,cardMatches,buildQueue,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
 });

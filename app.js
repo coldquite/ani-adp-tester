@@ -8,7 +8,7 @@ if(validation.length){view.innerHTML='<section class="box"><h1>Chyba studijních
 const topics=M.makeIndex(data.topics),cards=M.makeIndex(data.cards),exams=M.makeIndex(data.exams),sources=M.makeIndex(data.sources||[]);
 const activeCards=data.cards.filter(c=>!c.examOnly);
 const filterOpen={practice:false,cases:false};
-let state=M.fresh(),storageBlocked=false,originalRaw=null,saveFailed=false,route='practice',routeId='',lastHash='',currentId=null,revealed=false,skipSet=new Set(),sessionGradeCount=0,reviewMode=false,bankShown=35,showAllAudit=false,printKey=false;
+let state=M.fresh(),baseState=M.fresh(),persistedRaw=null,conflictMessage='',pendingWrite=false,pendingForce=false,writing=false,storageBlocked=false,originalRaw=null,saveFailed=false,route='practice',routeId='',lastHash='',currentId=null,revealed=false,skipSet=new Set(),sessionGradeCount=0,reviewMode=false,bankShown=35,showAllAudit=false,printKey=false;
 const defaults={scope:'core',category:'',subcategory:'',topic:'',type:'',origin:'',priority:'',sourceDate:'',state:'',q:''};
 const filters={practice:{...defaults},cases:{...defaults,scope:'all',type:'case'},bank:{...defaults,scope:'all'}};
 const gradeLabels={again:'Znovu',hard:'Těžké',good:'Dobré',easy:'Snadné'};
@@ -34,28 +34,71 @@ const link=(label,url)=>'<a href="'+safeUrl(url)+'" target="_blank" rel="noopene
 const intro=(k,title,lead)=>'<div class="intro"><p class="eyebrow">'+txt(k)+'</p><h1>'+txt(title)+'</h1><p class="lead">'+txt(lead)+'</p></div>';
 const tag=(s,cl='')=>'<span class="pill '+esc(cl)+'">'+txt(s)+'</span>';
 function announce(text){live.textContent=text;}
+const copyState=s=>JSON.parse(JSON.stringify(s));
+function newGeneration(){return time().toString(36)+'-'+Math.random().toString(36).slice(2,14);}
+function textActive(){const a=document.activeElement;return !!a&&(['INPUT','TEXTAREA'].includes(a.tagName)||a.isContentEditable);}
 function warning(){
  let s='';
  if(storageBlocked)s='Uložená data nelze bezpečně načíst. Původní soubor jsme nepřepsali. Exportuj původní data nebo importuj platnou zálohu; obnovu můžeš potvrdit v části Můj pokrok.';
+ else if(conflictMessage)s=conflictMessage+' Změny v tomto panelu nejsou přepsány ani uloženy přes novější data. V části Můj pokrok stáhni zálohu před obnovením stránky; pokračuj pouze v jednom panelu.';
  else if(saveFailed)s='Prohlížeč právě neumožňuje uložit změny. Pokrok zůstává v této otevřené stránce; před zavřením si stáhni zálohu.';
  warn.textContent=s;
 }
 function readLocal(){
- try{originalRaw=localStorage.getItem(M.KEY);if(originalRaw){state=M.validateState(JSON.parse(originalRaw),cards,exams).state;}}
+ try{originalRaw=localStorage.getItem(M.KEY);persistedRaw=originalRaw;if(originalRaw!==null){state=M.validateState(JSON.parse(originalRaw),cards,exams).state;}baseState=copyState(state);}
  catch(e){if(originalRaw!==null)storageBlocked=true;else saveFailed=true;console.warn('Uložený pokrok nebyl načten.',e);}
  warning();
 }
 readLocal();
-function save(){
- if(storageBlocked){warning();return false;}
- try{localStorage.setItem(M.KEY,JSON.stringify(state));saveFailed=false;warning();return true;}catch(e){saveFailed=true;warning();return false;}
+function parseStored(raw){return raw===null?M.fresh():M.validateState(JSON.parse(raw),cards,exams).state;}
+function commitSave(force=false){
+ if(storageBlocked&&!force){warning();return false;}
+ try{
+   const stored=localStorage.getItem(M.KEY);
+   let merged=false;
+   if(!force&&stored!==persistedRaw){
+      let remote;
+      try{remote=parseStored(stored);}catch{conflictMessage='Jiný panel obsahuje neplatný formát pokroku.';warning();return false;}
+      if(stored===null&&persistedRaw!==null&&!M.sameValue(baseState,state)){conflictMessage='Jiný panel mezitím odstranil pokrok.';warning();return false;}
+      const result=M.mergeProgress(baseState,state,remote);
+      if(result.conflicts.length){conflictMessage='Souběžná úprava v jiném panelu: '+result.conflicts.slice(0,3).join(', ')+'.';warning();return false;}
+      state=M.validateState(result.state,cards,exams).state;merged=true;
+   }
+   const raw=JSON.stringify(state);
+   localStorage.setItem(M.KEY,raw);persistedRaw=raw;baseState=copyState(state);
+   storageBlocked=false;conflictMessage='';saveFailed=false;originalRaw=null;warning();
+   if(merged){announce('Slučeny různé změny z více panelů.');if(!textActive())render();}
+   return true;
+ }catch(e){saveFailed=true;warning();return false;}
 }
+function flushWrites(){
+ if(writing||!pendingWrite)return;
+ writing=true;
+ let ran=false;
+ navigator.locks.request(M.KEY,()=>{
+   ran=true;const force=pendingForce;pendingWrite=false;pendingForce=false;commitSave(force);
+ }).catch(()=>{
+   // Older browsers / unavailable lock service: still compare the stored snapshot.
+   // No retry after an already executed write.
+   if(!ran){const force=pendingForce;pendingWrite=false;pendingForce=false;commitSave(force);}
+ }).finally(()=>{writing=false;if(pendingWrite)flushWrites();});
+}
+function save(force=false){
+ if(storageBlocked&&!force){warning();return false;}
+ if(navigator.locks&&typeof navigator.locks.request==='function'){pendingWrite=true;pendingForce=pendingForce||force;flushWrites();return true;}
+ return commitSave(force);
+}
+function adoptExternal(raw){
+ const remote=parseStored(raw);state=remote;persistedRaw=raw;baseState=copyState(remote);storageBlocked=false;saveFailed=false;conflictMessage='';originalRaw=null;
+}
+window.addEventListener('beforeunload',event=>{if((pendingWrite||writing||storageBlocked||saveFailed||conflictMessage)&&!M.sameValue(state,baseState)){event.preventDefault();event.returnValue='';}});
+
 function opt(value,label,selected){return '<option value="'+esc(value)+'"'+(value===selected?' selected':'')+'>'+txt(label)+'</option>';}
 function select(name,label,options,selected,wide=false){
  return '<label class="field'+(wide?' wide':'')+'">'+txt(label)+'<select data-filter="'+esc(name)+'" aria-label="'+esc(label)+'">'+options.map(x=>opt(x[0],x[1],selected)).join('')+'</select></label>';
 }
 function matchingBase(mode){
- return activeCards.filter(c=>mode==='cases'?c.type==='case':mode==='practice'?c.type!=='case':true);
+ return activeCards.filter(c=>M.modeMatches(c,mode,filters[mode]?.state));
 }
 function getFilter(mode){return filters[mode];}
 function match(mode){const f=getFilter(mode);return matchingBase(mode).filter(c=>M.cardMatches(c,f,topics,state,time()));}
@@ -103,12 +146,12 @@ function renderPractice(){
  let html=intro(isCases?'Aplikace vzorů':'Aktivní vybavování',isCases?'Praktické úlohy':'Procvičování',isCases?'Vyber řešení, načrtni role na papír a obhaj svůj návrh. Většinou existuje více technicky obhajitelných řešení.':'Nejdřív si odpověz sám, teprve poté odkryj vzor. Fronta řadí splatné karty před nové; hodnocení posouvá termín opakování.');
  html+='<section class="box practice-controls"><details class="study-filters" data-filter-panel'+(filterOpen[route]?' open':'')+'><summary>Filtry a tematické sady'+(f.topic?' · '+txt(labelTopic(f.topic)):f.category?' · '+txt(categoryLabels[f.category]):'')+'</summary>'+renderFilters(route)+'</details>'+practiceStats(list)+'<div class="row">'+btn(reviewMode?'Návrat k plánovanému opakování':'Procházet bez ohledu na termín','toggle-review',{pressed:reviewMode})+btn('Obnovit frontu','refresh-queue')+'</div><p class="fine">'+(reviewMode?'Volný režim pro cílené opakování. Termín se mění jen po hodnocení.':'Denní limit nových karet: '+(state.settings.newLimit||'bez limitu')+' · '+sessionGradeCount+' hodnocení v této relaci.')+'</p></section>';
  if(!c){html+='<section class="box empty"><h2>'+(list.length?'Pro vybranou frontu je hotovo.':'Tomuto výběru neodpovídají žádné otázky.')+'</h2><p>'+(list.length?'Naplánované karty zůstanou v pokroku; můžeš změnit filtr nebo projít karty mimo termín.':'Změň nebo vymaž filtr.')+'</p><div class="actions">'+btn('Otevřít můj pokrok','go-progress',{primary:true})+(list.length?btn('Procházet všechny ve výběru','toggle-review'):'')+'</div></section>';view.innerHTML=html;return;}
- const r=state.cards[c.id],hideLabels=(isCases||c.type==='case')&&!revealed;
+ const r=state.cards[c.id],hideLabels=!revealed;
  html+='<article class="qcard"><header class="qhead"><div class="meta"><span class="onblue">'+txt(typeLabels[c.type])+'</span><span class="onblue">'+c.points+' b. tréninkově</span><span class="qstate">'+txt(stateLabels[cardStatus(c)])+' · '+queue.length+' ve frontě</span></div><h2>'+txt(c.prompt)+'</h2></header><div class="body">'+diagram(c.questionDiagram)+
- '<div class="spread"><div class="row">'+(hideLabels?tag('Vyber samostatně'):questionMeta(c,true))+'</div>'+btn(state.bookmarks[c.id]?'★ Uloženo':'☆ Záložka','bookmark',{id:c.id,pressed:!!state.bookmarks[c.id],className:'stars'})+'</div>'+
+ '<div class="spread"><div class="row">'+(hideLabels?tag(c.type==='case'?'Vyber samostatně':'Nejdřív vlastní odpověď'):questionMeta(c,true))+'</div>'+btn(state.bookmarks[c.id]?'★ Uloženo':'☆ Záložka','bookmark',{id:c.id,pressed:!!state.bookmarks[c.id],className:'stars'})+'</div>'+
  '<label class="field">Moje odpověď (volitelně; diagram klidně na papír)<textarea id="practice-draft" class="textdraft" data-card-draft="'+esc(c.id)+'" maxlength="30000" placeholder="Napiš definici, role, kroky nebo argumentaci…">'+txt(state.drafts[c.id]||'')+'</textarea></label>';
  if(!revealed)html+='<div class="actions">'+btn('Zobrazit odpověď','show-answer',{primary:true})+btn('Přeskočit','skip-card')+'</div><p class="hint">Mezerník mimo pole pro text: odkrýt; po odkrytí 1–4: vlastní hodnocení.</p>';
- else html+=answer(c,{expanded:isCases,rubricOpen:isCases})+'<section class="rating"><h3>Jak dobře jsem odpověděl/a?</h3><p class="fine">Sebehodnocení: porovnej skutečnou odpověď s kritérii. Nejde o automatickou klasifikaci.</p><div class="grades">'+M.GRADES.map((g,i)=>'<button type="button" class="grade" data-action="rate" data-grade="'+g+'"><b>'+gradeLabels[g]+'</b><small>'+M.ratePreview(r,g,time())+' · '+(i+1)+'</small></button>').join('')+'</div><div class="actions">'+btn('Přeskočit bez hodnocení','skip-card')+'</div></section>';
+ else html+=answer(c,{expanded:c.type==='case',rubricOpen:c.type==='case'})+'<section class="rating"><h3>Jak dobře jsem odpověděl/a?</h3><p class="fine">Sebehodnocení: porovnej skutečnou odpověď s kritérii. Nejde o automatickou klasifikaci.</p><div class="grades">'+M.GRADES.map((g,i)=>'<button type="button" class="grade" data-action="rate" data-grade="'+g+'"><b>'+gradeLabels[g]+'</b><small>'+M.ratePreview(r,g,time())+' · '+(i+1)+'</small></button>').join('')+'</div><div class="actions">'+btn('Přeskočit bez hodnocení','skip-card')+'</div></section>';
  html+='</div></article><p class="fine">Obsah je výuková parafráze / původní cvičení. Krátká odpověď nenahrazuje diagram a konkrétní odůvodnění, pokud jsou součástí zadání.</p>';
  view.innerHTML=html;
 }
@@ -215,7 +258,7 @@ function download(text,name){const blob=new Blob([text],{type:'application/json;
 async function handleImport(file){
  if(!file)return;try{if(file.size>5000000)throw new Error('Záloha je příliš velká (limit 5 MB).');const raw=JSON.parse(await file.text()),checked=M.validateState(raw,cards,exams);const n=Object.keys(checked.state.cards).length,unknown=checked.unknown;
  if(!confirm('Import zálohy: '+n+' ohodnocených karet, '+checked.state.results.length+' dokončených simulací. Nahradit stávající pokrok?'+(unknown.cards||unknown.exams?'\nNěkteré záznamy již neodpovídají současnému obsahu a budou přeskočeny.':'')))return;
- state=checked.state;storageBlocked=false;originalRaw=null;save();render();announce('Záloha byla načtena.');
+ state=checked.state;state.generation=newGeneration();storageBlocked=false;originalRaw=null;conflictMessage='';save(true);render();announce('Záloha byla načtena.');
  }catch(e){alert('Import se nezdařil. Aktuální pokrok zůstal zachován. '+(e.message||''));}}
 
 function nextAfterSkip(c){if(c)skipSet.add(c.id);currentId=null;revealed=false;render();announce('Přeskočeno bez změny pokroku.');}
@@ -260,7 +303,7 @@ view.addEventListener('click',ev=>{
  else if(a==='export')download(JSON.stringify(state,null,2),'ani-adp-pokrok-'+M.dateKey(time())+'.json');
  else if(a==='export-original'){if(originalRaw!==null)download(originalRaw,'ani-adp-puvodni-pokrok.json');}
  else if(a==='pick-import')el('import-file')?.click();
- else if(a==='reset'){if(confirm('Opravdu vymazat všechny karty, koncepty a výsledky ANI-ADP v tomto prohlížeči? Ostatní předměty zůstanou.')){try{localStorage.removeItem(M.KEY);}catch{}state=M.fresh();storageBlocked=false;originalRaw=null;save();render();announce('Pokrok ANI-ADP byl vymazán.');}}
+ else if(a==='reset'){if(confirm('Opravdu vymazat všechny karty, koncepty a výsledky ANI-ADP v tomto prohlížeči? Ostatní předměty zůstanou.')){state=M.fresh();state.generation=newGeneration();storageBlocked=false;originalRaw=null;conflictMessage='';save(true);render();announce('Pokrok ANI-ADP byl vymazán.');}}
 });
 let searchTimer=null;
 view.addEventListener('input',ev=>{
@@ -285,7 +328,8 @@ window.addEventListener('keydown',e=>{
  if(e.code==='Space'&&!revealed){e.preventDefault();revealed=true;render();}
  else if(revealed&&/^[1-4]$/.test(e.key)){e.preventDefault();doRating(M.GRADES[Number(e.key)-1]);}
 });
+document.querySelector('.skip')?.addEventListener('click',event=>{event.preventDefault();const main=document.getElementById('main');main?.focus();main?.scrollIntoView({block:'start'});});
 window.addEventListener('hashchange',()=>{if(lastHash!==location.hash){clearTimeout(searchTimer);readHash();render();window.scrollTo(0,0);}});
-window.addEventListener('storage',e=>{if(e.key===M.KEY){let active=document.activeElement;if(active&&['INPUT','TEXTAREA'].includes(active.tagName)){announce('Pokrok se změnil v jiném panelu. Dokonči práci jen v jednom panelu.');return;}try{state=e.newValue?M.validateState(JSON.parse(e.newValue),cards,exams).state:M.fresh();storageBlocked=false;saveFailed=false;originalRaw=null;render();}catch{announce('Změnu z jiného panelu nebylo možné bezpečně načíst.');}}});
+window.addEventListener('storage',e=>{if(e.key!==M.KEY&&e.key!==null)return;if(writing||pendingWrite||textActive()||!M.sameValue(baseState,state)){announce('Pokrok se změnil v jiném panelu. Při dalším uložení zkontrolujeme rozdíly.');return;}try{adoptExternal(localStorage.getItem(M.KEY));render();}catch{conflictMessage='Změnu z jiného panelu nebylo možné bezpečně načíst.';warning();}});
 readHash();render();
 })();
