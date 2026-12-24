@@ -102,4 +102,25 @@ check('exercise format does not appear as a selectable or hidden user filter',()
  assert.ok(M.modeMatches(cards['case-05'],'cases',''));assert.ok(!M.modeMatches(cards['pr-lsp-01'],'cases',''));
  assert.ok(study.every(c=>M.TYPES[c.type]));
 });
+check('exclusive authoring provenance distinguishes concrete report adaptation, topic inspiration and original AI practice',()=>{
+ const groups={};for(const card of study){const k=M.provenance(card);assert.ok(Object.hasOwn(M.PROVENANCES,k));groups[k]=(groups[k]||0)+1;assert.ok(M.provenanceDescription(card).includes('AI'));}
+ assert.deepEqual(groups,{materials:124,discord:14,'wiki-theme':3,lecture:19,'wiki-task':10});
+ assert.equal(M.provenance(cards['pr-lsp-01']),'discord');
+ assert.equal(M.provenance(cards['audit-db-variation']),'wiki-task');
+ assert.equal(M.provenance(cards['ar-rule-base-01']),'wiki-theme');
+ assert.equal(M.provenance(cards['pr-lsp-02']),'materials');assert.ok(cards['pr-lsp-02'].history.length);
+ assert.equal(M.provenance(cards['ex-api-design-01']),'lecture');
+ assert.equal(M.provenance(cards['mock-a-practice-01']),'discord');
+ assert.equal(M.provenance(cards['mock-c-practice-01']),'materials');
+ for(const k of Object.keys(M.PROVENANCES))assert.equal(study.filter(c=>M.cardMatches(c,{scope:'all',origin:k},topics,fresh,t)).length,groups[k]);
+ assert.equal(study.filter(c=>M.cardMatches(c,{scope:'additional',origin:'lecture'},topics,fresh,t)).length,19);
+ assert.ok(M.provenanceDescription(cards['pr-lsp-02']).includes('ne původ této formulace'));
+ assert.ok(M.provenanceDescription(cards['ar-rule-base-01']).includes('nerekonstruujeme'));
+});
+check('filter and revealed answers use clear AI provenance, not ambiguous raw labels',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.ok(app.includes('Object.entries(M.PROVENANCES)')&&!app.includes('Object.entries(M.ORIGINS)'));
+ assert.ok(app.includes('M.provenanceDescription(c)'));assert.ok(app.includes('sourceList(c)+historyBlock(c)'));
+ assert.ok(!app.includes("select('type'")&&!app.includes("select('priority'"));
+});
 console.log('Passed '+count+' assertions groups.');

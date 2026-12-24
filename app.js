@@ -112,9 +112,9 @@ function renderFilters(mode){
  const dates=[...new Set(base.flatMap(c=>(c.history||[]).map(h=>h.date)).filter(Boolean))].sort().reverse();
  const scopes=Object.entries(scopeLabels).filter(([id])=>id!=='archive'||data.topics.some(t=>t.scope==='archive'));
  return '<div class="filters">'+select('scope','Rozsah učiva',scopes,f.scope,true)+selectCategory(groups,f.category)+select('topic','Téma / vzor',[['','Vše'],...ts.map(t=>[t.id,t.label])],f.topic,true)+
- select('origin','Původ otázky',[['','Vše'],...Object.entries(M.ORIGINS).filter(([k])=>k!=='reconstructed')],f.origin,true)+select('sourceDate','Termín v historii',[['','Vše'],...dates.map(x=>[x,x])],f.sourceDate)+select('state','Stav',[['','Vše'],...Object.entries(filterStateLabels)],f.state)+
+ select('origin','Původ otázky',[['','Vše'],...Object.entries(M.PROVENANCES)],f.origin,true)+select('sourceDate','Termín v historii',[['','Vše'],...dates.map(x=>[x,x])],f.sourceDate)+select('state','Stav',[['','Vše'],...Object.entries(filterStateLabels)],f.state)+
  '<label class="field wide">Hledat<input data-filter="q" type="search" value="'+esc(f.q)+'" placeholder="Např. Visitor, DIP, DDS…" autocomplete="off"></label><div class="row">'+btn('Vyčistit filtry','clear-filter')+'</div>'+
- '<details class="filterspan filter-explanation"><summary>Jaký je rozdíl mezi rozsahem a původem?</summary><p class="fine"><strong>Rozsah</strong> určuje učivo. Oficiální složka Courses / Materials je hlavním podkladem pro zkoušku. Doplňkové přednášky pocházejí také z Courses, ale leží mimo tuto složku: Intro 2026, funkcionální vzory a Clean Code 2025 jsou v aktuálním rozvrhu, návrh API 2025 a datové architektury 2024 jsou navíc ze starších kurzových PDF. Poslední dva bloky nejsou v aktuálním rozvrhu jako samostatná výuková témata. Úvod ke kurzu výslovně odlišuje zkouškové Materials od přidané hodnoty přednášek.</p><p class="fine"><strong>Původ</strong> určuje, jak byla otázka vytvořena: z Materials, ze skutečně hlášeného tématu (FIT Wiki a studentské záznamy), jako nové tréninkové zadání, nebo z přednášky. Historické téma může mít také vlastní nové zadání. Refactoring.Guru, Fowler aj. jsou externí vysvětlující zdroje, nikoli nová povinná učiva mimo Courses.</p></details></div>';
+ '<details class="filterspan filter-explanation"><summary>Jaký je rozdíl mezi rozsahem a původem?</summary><p class="fine"><strong>Rozsah</strong> určuje učivo. Oficiální složka Courses / Materials je hlavním podkladem pro zkoušku. Doplňkové přednášky pocházejí také z Courses, ale leží mimo tuto složku: Intro 2026, funkcionální vzory a Clean Code 2025 jsou v aktuálním rozvrhu, návrh API 2025 a datové architektury 2024 jsou navíc ze starších kurzových PDF. Poslední dva bloky nejsou v aktuálním rozvrhu jako samostatná výuková témata. Úvod ke kurzu výslovně odlišuje zkouškové Materials od přidané hodnoty přednášek.</p><p class="fine"><strong>Původ:</strong> všechny zdejší formulace a odpovědi vytvořila AI. Rozlišujeme rekonstrukci konkrétního typu otázky z Discordu, adaptaci staršího zadání z FIT Wiki či snímku, novou otázku podle pouhého historicky doloženého tématu, novou otázku podle oficiální složky Courses / Materials a otázku z přednášek Courses mimo Materials. Pokud má nová otázka historickou stopu, neznamená to převzaté znění. Refactoring.Guru, Fowler aj. slouží jen jako externí odborné vysvětlení.</p></details></div>';
 }
 function questionMeta(c,includeAnswer=false){
  let marks=tag(typeLabels[c.type]||c.type)+tag(String(c.points)+' b.');
@@ -122,13 +122,14 @@ function questionMeta(c,includeAnswer=false){
  return marks;
 }
 function sourceList(c){
- if(!c.sourceRefs?.length)return '';
- return '<h3>Co si přečíst</h3><ul class="src">'+c.sourceRefs.map(s=>'<li>'+link(s.title,s.url)+'</li>').join('')+'</ul>';
+ const key=M.provenance(c);
+ return '<h3>Původ otázky a zdroje</h3><p class="fine"><strong>'+txt(M.PROVENANCES[key])+'</strong><br>'+txt(M.provenanceDescription(c))+'</p>'+
+ (c.sourceRefs?.length?'<ul class="src">'+c.sourceRefs.map(s=>'<li>'+link(s.title,s.url)+'</li>').join('')+'</ul>':'');
 }
 function rubric(c){return '<ul class="rubric">'+c.rubric.map(r=>'<li><b>'+r.points+' b.</b> '+txt(r.criterion)+'</li>').join('')+'</ul>'+(c.type==='case'?'<p class="fine">Jiné technicky správné řešení lze uznat, pokud splňuje stejné požadavky a obhajuje své kompromisy. Hodnoť splnění kritérií, ne shodu názvu vzoru.</p>':'');}
 function historyBlock(c){
  if(!c.history?.length)return '';
- return '<details><summary>Historická stopa ('+c.history.length+')</summary><ul class="src">'+c.history.map(h=>'<li>'+txt([h.date,h.variant?'varianta '+h.variant:null,h.task?'úloha '+h.task:null,h.note].filter(Boolean).join(' · '))+'</li>').join('')+'</ul><p class="fine">Studentské záznamy / rekonstrukce, nikoli oficiální přesné znění.</p></details>';
+ return '<details><summary>Doložení tématu / dovednosti ('+c.history.length+')</summary><ul class="src">'+c.history.map(h=>'<li>'+txt([h.date,h.variant?'varianta '+h.variant:null,h.task?'úloha '+h.task:null,h.note].filter(Boolean).join(' · '))+'</li>').join('')+'</ul><p class="fine">Studentské záznamy mohou potvrdit jen téma nebo část zadání. Samy o sobě nedokládají původ této formulace; přesný text zkoušky nepřebíráme.</p></details>';
 }
 function answer(c,opts={}){
  return '<div class="answer"><h3>Krátká odpověď</h3>'+prose(c.short)+

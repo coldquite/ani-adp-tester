@@ -5,7 +5,39 @@ const KEY='ani-adp:progress:v1', VERSION=1, DAY=86400000, MIN=60000, INTERVALS=[
 const CATEGORIES={principles:'Principy dobrého návrhu',patterns:'Návrhové vzory',architecture:'Architektury a další',additional:'Doplňující přednášky',practice:'Praktická část'};
 const SUBCATS={solid:'SOLID',principles:'Další principy',general:'Základy návrhu',creational:'Vytvářecí (GoF)',structural:'Strukturální (GoF)',behavioral:'Behaviorální (GoF)','non-gof':'Non-GoF',concurrency:'Souběžnost a prostředky',testing:'DI a testovatelnost',types:'Typy a absence',resource:'Tvorba a životní cyklus',ui:'UI a vrstvy',distributed:'Distribuované systémy',integration:'Integrace a události',knowledge:'Pravidla a znalosti',operations:'DevOps a reactive',functional:'Funkcionální vzory',clean:'Clean Code',api:'API design',data:'Datové architektury',intro:'Úvod',mixed:'Kombinované úlohy','non-gof-di-testing':'Non-GoF · DI a testování','non-gof-concurrency':'Non-GoF · souběžnost','non-gof-creation-resource':'Non-GoF · tvorba a prostředky','non-gof-type-absence':'Non-GoF · typy a absence','ui-layers':'UI a vrstvy','integration-events':'Integrace a události',related:'DevOps a reactive','knowledge-rules':'Pravidla a znalosti','zaklady-navrhu':'Základy návrhu','funkcionalni-vzory':'Funkcionální vzory','cisty-kod':'Clean Code','dalsi-prednasky':'Další přednášky',design:'Návrh řešení'};
 const TYPES={theory:'Teorie',comparison:'Srovnání',diagram:'Diagram / vztahy',refactor:'Analýza / refaktoring',case:'Praktická úloha'};
-const ORIGINS={materials:'Vlastní otázka podle Courses / Materials',history:'Doložené zkouškové téma (FIT Wiki aj.)',generated:'Nová vlastní tréninková úloha',lecture:'Podle přednášek na Courses',reconstructed:'Rekonstrukce písemné zkoušky'};
+// Preserve the original authoring metadata; UI provenance is a separate, exclusive classification.
+const ORIGINS={materials:'materials',history:'history',generated:'generated',lecture:'lecture',reconstructed:'reconstructed'};
+const PROVENANCES={
+ discord:'Discord: AI rekonstrukce typu zadání (16. 12. 2026)',
+ 'wiki-task':'FIT Wiki / snímky: AI adaptace konkrétního zadání',
+ 'wiki-theme':'FIT Wiki: AI nová otázka podle doloženého tématu',
+ materials:'AI nová otázka podle Courses / Materials',
+ lecture:'AI podle přednášek Courses mimo Materials'
+};
+// Manually checked against the historical ledger: these were designed to exercise
+// specific old tasks, not merely a pattern mentioned in the same report.
+const ARCHIVE_TASKS=new Set(['ar-peer-to-peer-01','audit-visitor-cycles','audit-module-dependencies','audit-callbacks','audit-is-a-vs-has-a','audit-data-marker-lsp','audit-xml-object-graph','audit-observer-tradeoffs','audit-db-variation','audit-messaging-comparison']);
+function provenance(c){
+ if(c.origin==='lecture')return 'lecture';
+ if(c.origin==='history'||c.origin==='reconstructed'){
+   if(c.history?.[0]?.date==='2026-12-16')return 'discord';
+   if(ARCHIVE_TASKS.has(c.id))return 'wiki-task';
+   return 'wiki-theme';
+ }
+ // Materials theory and newly created scenarios have the same actual source basis.
+ // A history link on them is supporting evidence, NOT proof of reconstructed wording.
+ return 'materials';
+}
+function provenanceDescription(c){
+ const key=provenance(c),primary=c.history?.[0];
+ const sourceDate=primary?[primary.date,primary.variant&&primary.variant!=='neuvedena'&&primary.variant!=='report'&&primary.variant!=='scan'?'varianta '+primary.variant:'',primary.task?'úloha '+primary.task:''].filter(Boolean).join(' · '):'';
+ const oldSource=primary?.variant==='scan'?'historický snímek':'záznam FIT Wiki';
+ if(key==='discord')return 'Podle konkrétního hlášení z písemné zkoušky na Discordu ('+sourceDate+'). AI nově formulovala zadání, příklad i odpověď; nejde o doslovný přepis. Soukromý původní snímek nezveřejňujeme.';
+ if(key==='wiki-task')return 'Přepracování konkrétního staršího zadání / dovednosti ('+oldSource+', '+sourceDate+'). Nová formulace, příklad a klíč od AI, ne kopie originálu.';
+ if(key==='wiki-theme')return 'Doložené starší téma ('+oldSource+', '+sourceDate+'), ale samotnou cvičnou otázku a řešení nově navrhla AI podle Materials. Přesné zadání zde nerekonstruujeme.';
+ if(key==='lecture')return 'AI sestavila vlastní otázku i odpověď podle přednášky dostupné na Courses mimo složku Materials. Je to doplněk, nikoli nová povinná zkoušková látka.';
+ return 'Nové tréninkové zadání i klíč vytvořila AI podle Courses / Materials'+(c.history?.length?'; související historická zadání níže dokládají dovednost nebo téma, ne původ této formulace.':'.');
+}
 const PRIORITIES={critical:'Nejvyšší',high:'Vysoká',normal:'Standardní',supplementary:'Doplňující'};
 const SECTIONS=['principles','patterns','architecture','practice'];
 const WEIGHTS={principles:9,patterns:13,architecture:18,practice:20};
@@ -65,10 +97,7 @@ function cardMatches(c,filter,topics,state,now,opts={}){
  // Scope, category and selected topic must describe the same topic.
  if(!ts.some(t=>topicMatchesScope(t,filter.scope)&&(filter.category==='practice'||topicMatchesCategory(t,filter.category))&&(!filter.topic||t.id===filter.topic)))return false;
  if(filter.type&&c.type!==filter.type)return false;
- if(filter.origin){
-    if(filter.origin==='history'&&!(c.origin==='history'||c.history?.length))return false;
-    else if(filter.origin!=='history'&&c.origin!==filter.origin)return false;
- }
+ if(filter.origin&&provenance(c)!==filter.origin)return false;
  if(filter.sourceDate&&!c.history?.some(h=>h.date===filter.sourceDate))return false;
  if(filter.state==='star'&&!state.bookmarks[c.id])return false;
  if(filter.state==='weak'&&!(state.cards[c.id]&&['again','hard'].includes(state.cards[c.id].lastGrade)))return false;
@@ -226,5 +255,5 @@ function rankStudyCards(data){
  }).sort((a,b)=>b.score-a.score||b.count-a.count||b.themeOccurrences.length-a.themeOccurrences.length||a.id.localeCompare(b.id));
 }
 function makeIndex(arr){let out=dict();for(const item of arr)out[item.id]=item;return out;}
-return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,CATEGORY_SLICES,categoryGroups,categoryLabel,topicMatchesCategory,topicMatchesScope,searchText,cardMatches,writtenEvidence,rankStudyCards,buildQueue,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
+return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PROVENANCES,provenance,provenanceDescription,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,CATEGORY_SLICES,categoryGroups,categoryLabel,topicMatchesCategory,topicMatchesScope,searchText,cardMatches,writtenEvidence,rankStudyCards,buildQueue,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
 });
