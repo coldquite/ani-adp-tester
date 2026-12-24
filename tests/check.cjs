@@ -123,4 +123,78 @@ check('filter and revealed answers use clear AI provenance, not ambiguous raw la
  assert.ok(app.includes('M.provenanceDescription(c)'));assert.ok(app.includes('sourceList(c)+historyBlock(c)'));
  assert.ok(!app.includes("select('type'")&&!app.includes("select('priority'"));
 });
+check('random pass contains all eligible ordinary questions exactly once, no new-card limit or exam leak',()=>{
+ const pass=M.randomPass(data.cards,()=>0);
+ assert.equal(pass.order.length,study.length);assert.equal(new Set(pass.order).size,study.length);
+ assert.ok(pass.order.every(id=>!cards[id].examOnly));assert.notDeepEqual(pass.order,study.map(c=>c.id));
+ assert.equal(M.randomRemaining(pass,study).length,170);assert.equal(M.buildQueue(study,fresh,t).length,20);
+});
+check('Fisher–Yates consumes every card once; no automatic reshuffle at completion',()=>{
+ const pass0=M.randomPass(study,()=>0.5);let pass=pass0;const seen=[];
+ while(M.randomRemaining(pass,study).length){const next=M.randomRemaining(pass,study)[0];seen.push(next.id);pass=M.consumeRandom(pass,next.id);}
+ assert.equal(seen.length,study.length);assert.equal(new Set(seen).size,study.length);assert.equal(M.randomRemaining(pass,study).length,0);
+ assert.deepEqual(pass0.done,[]);assert.deepEqual(M.consumeRandom(pass,seen[0]),pass);
+ assert.deepEqual(M.extendRandomPass(pass,study),pass);assert.equal(M.randomPass(study,()=>0.1).done.length,0);
+});
+check('random queues ignore scheduled status and preserve SRS/drafts on skip',()=>{
+ let st=M.fresh();st.cards[c.id]=M.schedule(null,'good',t);st.drafts[c.id]='draft';const saved=JSON.stringify(st),p=M.randomPass([c]);assert.equal(M.buildQueue([c],st,t).length,0);assert.equal(M.randomRemaining(p,[c])[0].id,c.id);M.consumeRandom(p,c.id);assert.equal(JSON.stringify(st),saved);
+});
+check('random pass reload validates session order and rejects corrupt, duplicate, hidden or unknown cards',()=>{
+ let pass=M.randomPass(study.slice(0,5),()=>0.2);pass=M.consumeRandom(pass,pass.order[0]);assert.deepEqual(M.restoreRandomPass(JSON.parse(JSON.stringify(pass)),cards),pass);
+ assert.equal(M.restoreRandomPass({order:[c.id,c.id],done:[]},cards),null);
+ assert.equal(M.restoreRandomPass({order:[c.id],done:['unknown']},cards),null);
+ assert.equal(M.restoreRandomPass({order:['mock-a-principles-01'],done:[]},cards),null);
+ assert.equal(M.restoreRandomPass({order:['bad-id'],done:[]},cards),null);
+});
+check('changes in eligible state do not shuffle unconsumed questions or reintroduce consumed cards',()=>{
+ const base=study.slice(0,4),extra=study[4],p0=M.randomPass(base,()=>0.3);let p=M.consumeRandom(p0,p0.order[0]);p=M.extendRandomPass(p,[...base,extra],()=>0.7);
+ assert.deepEqual(p.order.slice(0,4),p0.order);assert.equal(p.order[4],extra.id);assert.ok(!M.randomRemaining(p,[...base,extra]).some(c=>c.id===p0.order[0]));
+ assert.ok(!M.randomRemaining(p,base.slice(0,2)).some(c=>c.id===extra.id));
+});
+check('opening a ranked card puts exactly that card first; others remain a unique pass',()=>{
+ const p=M.randomPass(study,()=>0.37,c.id);assert.equal(p.order[0],c.id);assert.equal(new Set(p.order).size,study.length);
+});
+check('two explicit modes and separate optional session persistence; no obsolete queue controls',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.ok(app.includes('Anki – intervalové opakování')&&app.includes('Všechny otázky náhodně'));
+ assert.ok(!app.includes('Procházet bez ohledu na termín')&&!app.includes('Obnovit frontu'));
+ assert.ok(app.includes("STUDY_SESSION_KEY='ani-adp:study-session:v1'")&&app.includes('sessionStorage.setItem(STUDY_SESSION_KEY'));
+ assert.equal(M.KEY,'ani-adp:progress:v1');assert.ok(app.includes('finishRandomCard(c.id)'));
+ assert.ok(app.includes("id:'random'")&&app.includes('M.randomRemaining'));
+});
+check('explicit progress topic shortcut can include practical cards without changing ordinary practice or cases',()=>{
+ const topic='dp-builder',tagged=study.filter(c=>c.topicIds.includes(topic));
+ assert.equal(tagged.length,6);
+ assert.equal(tagged.filter(c=>M.modeMatches(c,'practice','')).length,3);
+ assert.equal(tagged.filter(c=>M.modeMatches(c,'practice','',true)).length,6);
+ assert.equal(tagged.filter(c=>M.modeMatches(c,'cases','',true)).length,3);
+ assert.equal(tagged.filter(c=>M.modeMatches(c,'practice','weak')).length,6);
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.ok(app.includes("selectRandomStudy(mode,{topic:id},null,mode==='practice')")&&app.includes('mixedSelections[mode]'));
+});
+check('filter summary makes active bookmark/weak/source/search selection and mixed topic visible; controls refocus after re-render',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.ok(app.includes('function filterSummary(mode)')&&app.includes('filterStateLabels[f.state]')&&app.includes('originShort[f.origin]')&&app.includes('Hledat: '+''+''));
+ assert.ok(app.includes("parts.push('teorie + praxe')"));
+ assert.ok(app.includes('focusControl(\'[data-action="study-mode"][data-id="\'+id+\'"]\')'));
+ assert.ok(app.includes('focusControl(\'[data-filter="\'+name+\'"]\')'));
+});
+check('empty Anki queue computes exact next dueAt and scheduler reopens at that instant',()=>{
+ let st=M.fresh();st.cards[c.id]=M.schedule(null,'again',t);
+ assert.equal(M.buildQueue([c],st,t).length,0);
+ const next=M.nextAnkiTime([c],st,t);
+ assert.equal(next,t+10*M.MIN);assert.equal(M.buildQueue([c],st,next-1).length,0);assert.equal(M.buildQueue([c],st,next).length,1);
+ assert.equal(M.nextAnkiTime([],st,t),null);
+});
+check('empty daily-limit queue reopens at the next local midnight, without changing progress',()=>{
+ let st=M.fresh();for(const k of study.slice(0,20))st.cards[k.id]=M.schedule(null,'good',t);
+ const next=M.nextAnkiTime([study[20]],st,t),midnight=new Date(t);midnight.setHours(24,0,0,0);
+ assert.equal(next,midnight.getTime());assert.equal(M.buildQueue([study[20]],st,t).length,0);assert.equal(M.buildQueue([study[20]],st,next).length,1);
+ assert.equal(M.nextAnkiTime([study[20]],st,t,false),null);
+});
+check('only an empty Anki view schedules refresh and bypasses typing, reloads on tab visibility',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.ok(app.includes('clearEmptyRefresh();syncNav()'));assert.ok(app.includes('nextAt!==null)planEmptyRefresh(nextAt)'));
+ assert.ok(app.includes("randomMode()||currentId||document.visibilityState==='hidden'||textActive()"));assert.ok(app.includes("'visibilitychange'"));
+});
 console.log('Passed '+count+' assertions groups.');

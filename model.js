@@ -113,6 +113,43 @@ function buildQueue(cards,state,now,includeNew=true){
  const allowance=state.settings.newLimit===0?Infinity:Math.max(0,state.settings.newLimit-learnedToday);
  return due.concat(includeNew?newCards.slice(0,allowance):[]);
 }
+/* Earliest future event that may make an empty Anki queue available.
+   New-card allowance resets at local midnight (including DST changes). */
+function nextAnkiTime(cards,state,now,allowNew=true){
+ let next=Infinity,hasNew=false;
+ for(const c of cards){if(c.examOnly)continue;const r=state.cards[c.id];if(r&&r.dueAt>now)next=Math.min(next,r.dueAt);else if(!r)hasNew=true;}
+ if(allowNew&&hasNew&&state.settings.newLimit>0){
+   const learnedToday=Object.values(state.cards).filter(r=>dateKey(r.firstAt)===dateKey(now)).length;
+   if(learnedToday>=state.settings.newLimit){const midnight=new Date(now);midnight.setHours(24,0,0,0);next=Math.min(next,midnight.getTime());}
+ }
+ return Number.isFinite(next)?next:null;
+}
+/* Random study passes use their own per-tab session state. Explicitly rated or
+   skipped cards are consumed once; adding a newly eligible card never
+   reshuffles the remaining queue. Nothing here changes the SRS or backup. */
+function randomPass(cards,random=Math.random,firstId=null){
+ const ids=[...new Set(cards.filter(c=>!c.examOnly).map(c=>c.id))];
+ for(let i=ids.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
+ if(firstId&&ids.includes(firstId)){ids.splice(ids.indexOf(firstId),1);ids.unshift(firstId);}
+ return {order:ids,done:[]};
+}
+function restoreRandomPass(raw,cardMap){
+ if(!isObj(raw)||!Array.isArray(raw.order)||!Array.isArray(raw.done)||raw.order.length>Object.keys(cardMap).length)return null;
+ const all=new Set(raw.order),done=new Set(raw.done);
+ if(all.size!==raw.order.length||done.size!==raw.done.length||raw.order.some(id=>typeof id!=='string'||!own(cardMap,id)||cardMap[id].examOnly)||raw.done.some(id=>!all.has(id)))return null;
+ return {order:raw.order.slice(),done:raw.done.slice()};
+}
+function extendRandomPass(pass,cards,random=Math.random){
+ const known=new Set(pass.order),newCards=cards.filter(c=>!c.examOnly&&!known.has(c.id));
+ return newCards.length?{order:pass.order.concat(randomPass(newCards,random).order),done:pass.done.slice()}:pass;
+}
+function randomRemaining(pass,cards){
+ const eligible=makeIndex(cards.filter(c=>!c.examOnly)),done=new Set(pass.done);
+ return pass.order.filter(id=>!done.has(id)&&own(eligible,id)).map(id=>eligible[id]);
+}
+function consumeRandom(pass,id){
+ return pass.order.includes(id)&&!pass.done.includes(id)?{order:pass.order.slice(),done:pass.done.concat(id)}:pass;
+}
 function stats(cards,state,now){
  const s={new:0,due:0,learning:0,scheduled:0,reviewed:0,ratingsToday:0,weak:0,mastered:0,total:0};
  for(const c of cards){if(c.examOnly)continue;s.total++;let r=state.cards[c.id];s[status(r,now)]++;if(r){s.reviewed++;s.ratingsToday+=r.history.filter(v=>dateKey(v.at)===dateKey(now)).length;if(['again','hard'].includes(r.lastGrade))s.weak++;if(r.level>=3)s.mastered++;}}
@@ -210,7 +247,7 @@ function mergeProgress(base,local,remote){
  const merged={version:VERSION,generation:base.generation??null,cards:map(base.cards,local.cards,remote.cards,'karty'),drafts:map(base.drafts,local.drafts,remote.drafts,'koncepty'),examDrafts:map(base.examDrafts,local.examDrafts,remote.examDrafts,'zkoušky',examDraft),results:results(base.results,local.results,remote.results),bookmarks:map(base.bookmarks,local.bookmarks,remote.bookmarks,'záložky'),settings:{newLimit:field(base.settings.newLimit,local.settings.newLimit,remote.settings.newLimit,'denní limit')}};
  return {state:conflicts.length?null:merged,conflicts};
 }
-function modeMatches(c,mode,stateFilter){return mode==='cases'?c.type==='case':mode==='practice'&&!['weak','star'].includes(stateFilter)?c.type!=='case':true;}
+function modeMatches(c,mode,stateFilter,mixedTopic=false){return mode==='cases'?c.type==='case':mode==='practice'&&!mixedTopic&&!['weak','star'].includes(stateFilter)?c.type!=='case':true;}
 
 /* The historical ledger describes skills, not verbatim identical questions.
    Count one independent written variant once, never a reconstructed training PDF,
@@ -255,5 +292,5 @@ function rankStudyCards(data){
  }).sort((a,b)=>b.score-a.score||b.count-a.count||b.themeOccurrences.length-a.themeOccurrences.length||a.id.localeCompare(b.id));
 }
 function makeIndex(arr){let out=dict();for(const item of arr)out[item.id]=item;return out;}
-return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PROVENANCES,provenance,provenanceDescription,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,CATEGORY_SLICES,categoryGroups,categoryLabel,topicMatchesCategory,topicMatchesScope,searchText,cardMatches,writtenEvidence,rankStudyCards,buildQueue,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
+return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PROVENANCES,provenance,provenanceDescription,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,CATEGORY_SLICES,categoryGroups,categoryLabel,topicMatchesCategory,topicMatchesScope,searchText,cardMatches,writtenEvidence,rankStudyCards,buildQueue,nextAnkiTime,randomPass,restoreRandomPass,extendRandomPass,randomRemaining,consumeRandom,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
 });
