@@ -1,2 +1,28 @@
 # ani-adp-tester
 Příprava na zkoušky ANI-ADP · FIT ČVUT · https://coldquite.github.io/ani-adp-tester/
+
+Český statický trenér nové **písemné zkoušky**. Bez registrace, serverové databáze, externího AI či sestavení. Navazuje vzhledem a způsobem procvičování na ANI-SWE, ANI-KOP a ANI-NUR.
+
+## Použití
+- [Procvičování](https://coldquite.github.io/ani-adp-tester/#practice): aktivní vyvolání odpovědi, stručný a podrobný klíč, diagramy, vlastní hodnocení, termíny opakování. Filtry podle tématu, GoF / Non-GoF, architektur, původu, obtížnosti a dovednosti.
+- [Nejvyšší priorita](https://coldquite.github.io/ani-adp-tester/#priority): 17 konkrétních otázek s vysvětlenou evidencí, nikoli vypočtená pravděpodobnost zkoušky.
+- [Praktické úlohy](https://coldquite.github.io/ani-adp-tester/#cases): samostatně zvolit vhodný vzor, navrhnout role, projít komunikaci a obhájit kompromisy; řešení až po odkrytí.
+- [Písemné zkoušky](https://coldquite.github.io/ani-adp-tester/#exam): šest unikátních variant A–F, samostatné zadání a klíč, A4 PDF bez odpovědí. A/B rekonstruují okruhy ze dvou studentských hlášení 16. 12. 2026; C–F původní cvičné varianty.
+- [Přehled a zdroje](https://coldquite.github.io/ani-adp-tester/#bank): všechny studijní otázky a dohledatelnost, nikoli skryté úlohy mock testů.
+- [Můj pokrok](https://coldquite.github.io/ani-adp-tester/#progress): hodnocení po dnech a tématech, slabá místa, záložky a výsledky simulací. Export/import JSON.
+
+170 studijních otázek + 42 úloh simulací, všechny 31 GoF a Non-GoF patterny a 67 tematických položek (61 základních atomárních témat, 5 doplňujících a 1 praktická příčná skupina). Viz [matice učiva](docs/coverage.md) a [historická dohledatelnost](docs/history.md).
+
+**Oficiální zkouška max. 60, min. 30**; tréninkový model 9/13/18/20 je podle aktuálních reportů, ne závazné rozložení pro všechny termíny. Není stanovena doba v dostupné dokumentaci. Zkouška a celý předmět mají odlišné podmínky. Na webu se nehodnotí automaticky význam textu.
+
+## Pokrok
+Intervalová škála inspirovaná Anki, nikoli FSRS: Znovu 10 min, Těžké u nové karty 30 min, Dobré o krok, Snadné o dva kroky v řadě 1/3/7/14/30/60 dní. Denní limit nových karet lze změnit. Skóre simulací nerozhoduje o intervalech. Pokrok, koncepty a záložky se zapisují výhradně v prohlížeči do klíče `ani-adp:progress:v1`. Bez automatické synchronizace; přenos přes JSON. Mazání se netýká dalších trenérů na stejném originu.
+
+## Vývoj a kontrola
+- `index.html`, `style.css`, `model.js`, `app.js`, `data.js`: statická aplikace, spuštění přímo nebo pomocí lokálního HTTP serveru.
+- `node tests/check.cjs`: kontroly konzistence banku, úplnosti témat a dovedností, opakování, exportu/importu a přesných bodů.
+- `python3 tools/generate-pdfs.py`: obnoví pouze šest souborů zadání `pdf/ani-adp-mock-*.pdf` (vyžaduje ReportLab a fonty DejaVu Sans). Klíč lze tisknout zvlášť po odevzdání ve webové simulaci; nejsou distribuovány s zadáním.
+- GitHub Actions nasazuje statický obsah na GitHub Pages z `main` po úspěšných kontrolách.
+
+## Zdroje
+Oficiální [Materials](https://courses.fit.cvut.cz/NI-ADP/materials/index.html) (archiv 26. 11. 2026), [zkouška](https://courses.fit.cvut.cz/NI-ADP/exam/index.html), [hodnocení](https://courses.fit.cvut.cz/NI-ADP/classification/index.html), [Refactoring.Guru](https://refactoring.guru/design-patterns/catalog) a další primární odborné zdroje jsou uvedeny u jednotlivých otázek. Studentské zprávy FIT Wiki slouží jako evidence témat, nikoli záruka přesného znění (CC BY-NC-SA 4.0, není-li uvedeno jinak). Soukromé obrázky a původní materiály z uzavřených systémů nejsou v repozitáři. Pro původní zdroje může být třeba přihlášení FIT.

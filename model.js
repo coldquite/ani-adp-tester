@@ -1,0 +1,120 @@
+/* Pure model; shared by browser and dependency-free tests. */
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ADPModel=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
+'use strict';
+const KEY='ani-adp:progress:v1', VERSION=1, DAY=86400000, MIN=60000, INTERVALS=[1,3,7,14,30,60], GRADES=['again','hard','good','easy'];
+const CATEGORIES={principles:'Principy dobrého návrhu',patterns:'Návrhové vzory',architecture:'Architektury a další',additional:'Doplňující přednášky',practice:'Praktická část'};
+const SUBCATS={solid:'SOLID',principles:'Další principy',general:'Základy návrhu',creational:'Vytvářecí (GoF)',structural:'Strukturální (GoF)',behavioral:'Behaviorální (GoF)','non-gof':'Non-GoF',concurrency:'Souběžnost a prostředky',testing:'DI a testovatelnost',types:'Typy a absence',resource:'Tvorba a životní cyklus',ui:'UI a vrstvy',distributed:'Distribuované systémy',integration:'Integrace a události',knowledge:'Pravidla a znalosti',operations:'DevOps a reactive',functional:'Funkcionální vzory',clean:'Clean Code',api:'API design',data:'Datové architektury',intro:'Úvod',mixed:'Kombinované úlohy','non-gof-di-testing':'Non-GoF · DI a testování','non-gof-concurrency':'Non-GoF · souběžnost','non-gof-creation-resource':'Non-GoF · tvorba a prostředky','non-gof-type-absence':'Non-GoF · typy a absence','ui-layers':'UI a vrstvy','integration-events':'Integrace a události',related:'DevOps a reactive','knowledge-rules':'Pravidla a znalosti','zaklady-navrhu':'Základy návrhu','funkcionalni-vzory':'Funkcionální vzory','cisty-kod':'Clean Code','dalsi-prednasky':'Další přednášky',design:'Návrh řešení'};
+const TYPES={theory:'Teorie',comparison:'Srovnání',diagram:'Diagram / vztahy',refactor:'Analýza / refaktoring',case:'Praktická úloha'};
+const ORIGINS={materials:'Materials',history:'Historická témata',generated:'Nová cvičení',lecture:'Přednášky',reconstructed:'Rekonstrukce'};
+const PRIORITIES={critical:'Nejvyšší',high:'Vysoká',normal:'Standardní',supplementary:'Doplňující'};
+const SECTIONS=['principles','patterns','architecture','practice'];
+const WEIGHTS={principles:9,patterns:13,architecture:18,practice:20};
+function dict(){return Object.create(null);}
+const isObj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const own=(x,k)=>Object.prototype.hasOwnProperty.call(x,k);
+const finiteTime=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
+const validKey=/^[a-z0-9][a-z0-9-]{0,95}$/;
+function dateKey(n){const d=new Date(n);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+function fresh(){return {version:VERSION,cards:dict(),drafts:dict(),examDrafts:dict(),results:[],bookmarks:dict(),settings:{newLimit:20}};}
+function schedule(record,grade,now){
+ if(!GRADES.includes(grade))throw new Error('Neplatné hodnocení');
+ if(!finiteTime(now))throw new Error('Neplatný čas');
+ const before=record?record.level:-1, existing=record&&Array.isArray(record.history)?record.history:[];
+ let level=before, minutes, days;
+ if(grade==='again'){level=-1;minutes=10;}
+ else if(grade==='hard'){if(before<0){level=-1;minutes=30;}else{days=INTERVALS[before];}}
+ else {level=Math.min(INTERVALS.length-1,Math.max(0,before+(grade==='good'?1:2)));days=INTERVALS[level];}
+ return {level,dueAt:now+(minutes?minutes*MIN:days*DAY),firstAt:record?record.firstAt:now,lastAt:now,lastGrade:grade,reviews:(record?record.reviews:0)+1,history:existing.concat({at:now,grade}).slice(-200)};
+}
+function ratePreview(record,grade,now){let delta=schedule(record,grade,now).dueAt-now;return delta<DAY?String(delta/MIN)+' min':String(delta/DAY)+' d';}
+function status(record,now){if(!record)return 'new';if(record.dueAt<=now)return 'due';return record.level<0?'learning':'scheduled';}
+function norm(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
+function priority(c){return ['critical','high','normal','supplementary'].indexOf(c.priority)<0?3:['critical','high','normal','supplementary'].indexOf(c.priority);}
+function topicCategories(card,topics){return (card.topicIds||[]).map(id=>topics[id]).filter(Boolean);}
+function searchText(card,topics){return norm([card.prompt,card.short,card.long,card.concepts?.join(' '),card.history?.map(h=>[h.date,h.variant,h.note].join(' ')).join(' '),topicCategories(card,topics).map(t=>[t.label,t.id,t.subcategory].join(' ')).join(' ')].join(' '));}
+function cardMatches(c,filter,topics,state,now,opts={}){
+ if(c.examOnly&&!opts.includeExam)return false;
+ const ts=topicCategories(c,topics),inScope=ts.some(t=>t.scope!=='archive');
+ if(filter.scope==='core'&&!ts.some(t=>t.scope==='core'))return false;
+ if(filter.scope==='additional'&&!ts.some(t=>t.scope==='additional'))return false;
+ if(filter.scope==='archive'&&!ts.some(t=>t.scope==='archive'))return false;
+ if((!filter.scope||filter.scope==='all')&&!inScope)return false;
+ if(filter.category&&!(filter.category==='practice'?c.type==='case':ts.some(t=>t.category===filter.category)))return false;
+ if(filter.subcategory&&!ts.some(t=>t.subcategory===filter.subcategory))return false;
+ if(filter.topic&&!c.topicIds.includes(filter.topic))return false;
+ if(filter.type&&c.type!==filter.type)return false;
+ if(filter.origin){
+    if(filter.origin==='history'&&!(c.origin==='history'||c.history?.length))return false;
+    else if(filter.origin!=='history'&&c.origin!==filter.origin)return false;
+ }
+ if(filter.priority&&c.priority!==filter.priority)return false;
+ if(filter.sourceDate&&!c.history?.some(h=>h.date===filter.sourceDate))return false;
+ if(filter.state==='star'&&!state.bookmarks[c.id])return false;
+ if(filter.state==='weak'&&!(state.cards[c.id]&&['again','hard'].includes(state.cards[c.id].lastGrade)))return false;
+ if(filter.state&& !['star','weak'].includes(filter.state)&&status(state.cards[c.id],now)!==filter.state)return false;
+ if(filter.q&&!searchText(c,topics).includes(norm(filter.q)))return false;
+ return true;
+}
+function buildQueue(cards,state,now,includeNew=true){
+ const due=[],newCards=[];for(const c of cards){if(c.examOnly)continue;const r=state.cards[c.id];if(!r)newCards.push(c);else if(r.dueAt<=now)due.push(c);}
+ due.sort((a,b)=>state.cards[a.id].dueAt-state.cards[b.id].dueAt||priority(a)-priority(b)||a.id.localeCompare(b.id));
+ newCards.sort((a,b)=>priority(a)-priority(b)||a.id.localeCompare(b.id));
+ const learnedToday=Object.values(state.cards).filter(r=>dateKey(r.firstAt)===dateKey(now)).length;
+ const allowance=state.settings.newLimit===0?Infinity:Math.max(0,state.settings.newLimit-learnedToday);
+ return due.concat(includeNew?newCards.slice(0,allowance):[]);
+}
+function stats(cards,state,now){
+ const s={new:0,due:0,learning:0,scheduled:0,reviewed:0,ratingsToday:0,weak:0,mastered:0,total:0};
+ for(const c of cards){if(c.examOnly)continue;s.total++;let r=state.cards[c.id];s[status(r,now)]++;if(r){s.reviewed++;s.ratingsToday+=r.history.filter(v=>dateKey(v.at)===dateKey(now)).length;if(['again','hard'].includes(r.lastGrade))s.weak++;if(r.level>=3)s.mastered++;}}
+ return s;
+}
+function validateState(raw,cardMap,examMap){
+ if(!isObj(raw)||raw.version!==VERSION||!isObj(raw.cards)||!isObj(raw.settings)||!isObj(raw.drafts)||!isObj(raw.examDrafts)||!isObj(raw.bookmarks)||!Array.isArray(raw.results))throw new Error('Soubor nemá správný formát ANI-ADP.');
+ const out=fresh(), unknown={cards:0,exams:0};
+ const validCard=id=>validKey.test(id)&&own(cardMap,id)&&!cardMap[id].examOnly;
+ const validExam=id=>validKey.test(id)&&own(examMap,id);
+ if(![0,10,20,30,50].includes(raw.settings.newLimit))throw new Error('Neplatný denní limit.');
+ out.settings.newLimit=raw.settings.newLimit;
+ for(const [id,r] of Object.entries(raw.cards)){
+   if(!validCard(id)){unknown.cards++;continue;}
+   if(!isObj(r)||!Number.isInteger(r.level)||r.level< -1||r.level>=INTERVALS.length||!finiteTime(r.dueAt)||!finiteTime(r.firstAt)||!finiteTime(r.lastAt)||r.firstAt>r.lastAt||r.dueAt<r.lastAt||!GRADES.includes(r.lastGrade)||!Number.isSafeInteger(r.reviews)||r.reviews<1||!Array.isArray(r.history)||r.history.length<1||r.history.length>200||r.history.length>r.reviews||r.history.some(v=>!isObj(v)||!finiteTime(v.at)||!GRADES.includes(v.grade)||v.at<r.firstAt||v.at>r.lastAt)||r.history.some((v,i)=>i>0&&v.at<r.history[i-1].at)||r.history[r.history.length-1].at!==r.lastAt||r.history[r.history.length-1].grade!==r.lastGrade)throw new Error('Neplatný záznam karty '+id);
+   out.cards[id]={level:r.level,dueAt:r.dueAt,firstAt:r.firstAt,lastAt:r.lastAt,lastGrade:r.lastGrade,reviews:r.reviews,history:r.history.map(v=>({at:v.at,grade:v.grade}))};
+ }
+ for(const [id,v] of Object.entries(raw.drafts)){if(!validCard(id)){unknown.cards++;continue;}if(typeof v!=='string'||v.length>30000)throw new Error('Neplatný koncept.');out.drafts[id]=v;}
+ for(const [id,v] of Object.entries(raw.bookmarks)){if(!validCard(id)){unknown.cards++;continue;}if(v!==true)throw new Error('Neplatná záložka.');out.bookmarks[id]=true;}
+ for(const [id,d] of Object.entries(raw.examDrafts)){
+   if(!validExam(id)){unknown.exams++;continue;}
+   if(!isObj(d)||!finiteTime(d.startedAt)||!isObj(d.answers)||!isObj(d.scores)||typeof d.submitted!=='boolean')throw new Error('Neplatný rozpracovaný test.');
+   const list=examMap[id].sections.flatMap(sec=>sec.items),per=dict();list.forEach(it=>per[it.cardId]=it.points);const answers=dict(),scores=dict();
+   for(const [cid,v] of Object.entries(d.answers)){if(!own(per,cid)||typeof v!=='string'||v.length>30000)throw new Error('Neplatná odpověď.');answers[cid]=v;}
+   for(const [cid,v] of Object.entries(d.scores)){if(!d.submitted||!own(per,cid)||!Number.isInteger(v)||v<0||v>per[cid])throw new Error('Neplatné body.');scores[cid]=v;}
+   out.examDrafts[id]={startedAt:d.startedAt,submitted:d.submitted,answers,scores};
+ }
+ if(raw.results.length>10000)throw new Error('Příliš mnoho záznamů simulací.');
+ for(const r of raw.results){if(!isObj(r)||!validExam(r.examId)){unknown.exams++;continue;}if(!finiteTime(r.at)||!Number.isInteger(r.points)||r.points<0||r.points>60||!isObj(r.sections)||SECTIONS.some(k=>!Number.isInteger(r.sections[k])||r.sections[k]<0||r.sections[k]>WEIGHTS[k])||SECTIONS.reduce((n,k)=>n+r.sections[k],0)!==r.points)throw new Error('Neplatný výsledek simulace.');const sections=dict();SECTIONS.forEach(k=>sections[k]=r.sections[k]);out.results.push({examId:r.examId,at:r.at,points:r.points,sections});}
+ return {state:out,unknown};
+}
+function examScore(exam,scores){let sections=dict(),points=0,complete=true;for(const sec of exam.sections){let total=0;for(const it of sec.items){let score=scores[it.cardId];if(!Number.isInteger(score)||score<0||score>it.points){complete=false;continue;}total+=score;}sections[sec.id]=total;points+=total;}return {sections,points,complete,passed:points>=30};}
+function validateData(data){
+ let errors=[],topics=dict(),cards=dict(),exams=dict();
+ if(!isObj(data)||!Array.isArray(data.topics)||!Array.isArray(data.cards)||!Array.isArray(data.exams)){return ['Chybí pole topics/cards/exams.'];}
+ for(const t of data.topics){
+   if(!validKey.test(t.id)||own(topics,t.id))errors.push('Duplicitní/neplatné téma '+t.id);else topics[t.id]=t;
+   if(!own(CATEGORIES,t.category)||!['core','additional','archive'].includes(t.scope)||!String(t.label??'').trim()||!String(t.subcategory??'').trim()||!Array.isArray(t.concepts)||!t.concepts.length||!t.source||!String(t.source.title??'').trim()||!/^https:\/\//.test(t.source.url??''))errors.push('Neúplné téma '+t.id);
+ }
+ for(const c of data.cards){
+   if(!validKey.test(c.id)||own(cards,c.id))errors.push('Duplicitní/neplatná karta '+c.id);else cards[c.id]=c;
+   if(!Array.isArray(c.topicIds)||!c.topicIds.length||c.topicIds.some(t=>!own(topics,t))||!own(TYPES,c.type)||!own(ORIGINS,c.origin)||!own(PRIORITIES,c.priority)||!['prompt','short','long'].every(k=>typeof c[k]==='string'&&c[k].trim().length>0)||!Array.isArray(c.sourceRefs)||!c.sourceRefs.length||c.sourceRefs.some(r=>!r.title||!/^https:\/\//.test(r.url??''))||!Number.isInteger(c.points)||c.points<=0||!Array.isArray(c.rubric)||c.rubric.some(r=>!Number.isInteger(r.points)||r.points<=0||!r.criterion)||c.rubric.reduce((sum,r)=>sum+r.points,0)!==c.points||!Array.isArray(c.concepts)||!Array.isArray(c.history))errors.push('Neúplná karta '+c.id);
+ }
+ if(data.exams.length!==6)errors.push('Očekáváno 6 cvičných písemných variant.');
+ for(const e of data.exams){
+   if(!validKey.test(e.id)||own(exams,e.id))errors.push('Duplicitní/neplatná zkouška '+e.id);else exams[e.id]=e;
+   if(!Array.isArray(e.sections)||e.sections.length!==4||e.sections.map(s=>s.id).join(',')!==SECTIONS.join(',')){errors.push('Chybné sekce '+e.id);continue;}
+   let seen=new Set(),points=0;
+   for(const sec of e.sections){let sum=0;for(const it of sec.items??[]){const c=cards[it.cardId];if(!c||seen.has(it.cardId)||!c.examOnly||!Number.isInteger(it.points)||it.points!==c?.points)errors.push('Chybná položka '+e.id+'/'+it.cardId);seen.add(it.cardId);sum+=it.points||0;}if(sum!==WEIGHTS[sec.id])errors.push('Chybný počet bodů '+e.id+'/'+sec.id);points+=sum;}if(points!==60)errors.push('Zkouška nemá 60 bodů '+e.id);
+ }
+ return errors;
+}
+function makeIndex(arr){let out=dict();for(const item of arr)out[item.id]=item;return out;}
+return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,searchText,cardMatches,buildQueue,stats,validateState,examScore,validateData,makeIndex};
+});
