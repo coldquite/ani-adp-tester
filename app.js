@@ -9,8 +9,8 @@ const topics=M.makeIndex(data.topics),cards=M.makeIndex(data.cards),exams=M.make
 const activeCards=data.cards.filter(c=>!c.examOnly);
 const filterOpen={practice:false,cases:false};
 let state=M.fresh(),baseState=M.fresh(),persistedRaw=null,conflictMessage='',pendingWrite=false,pendingForce=false,writing=false,storageBlocked=false,originalRaw=null,saveFailed=false,route='practice',routeId='',lastHash='',currentId=null,revealed=false,skipSet=new Set(),sessionGradeCount=0,reviewMode=false,bankShown=35,showAllAudit=false,printKey=false;
-const defaults={scope:'core',category:'',topic:'',type:'',origin:'',sourceDate:'',state:'',q:''};
-const filters={practice:{...defaults},cases:{...defaults,scope:'all',type:'case'},bank:{...defaults,scope:'all'}};
+const defaults={scope:'core',category:'',topic:'',origin:'',sourceDate:'',state:'',q:''};
+const filters={practice:{...defaults},cases:{...defaults,scope:'all'},bank:{...defaults,scope:'all'}};
 const gradeLabels={again:'Znovu',hard:'Těžké',good:'Dobré',easy:'Snadné'};
 const stateLabels={new:'Nová',due:'K opakování',learning:'V učení',scheduled:'Naplánovaná'};
 const filterStateLabels={new:'Nové',due:'K opakování',learning:'V učení',scheduled:'Naplánované',weak:'Slabá místa',star:'Záložky'};
@@ -110,10 +110,8 @@ function renderFilters(mode){
  const caseTids=new Set(scoped.filter(c=>c.type==='case').flatMap(c=>c.topicIds));
  const ts=eligible.filter(t=>f.category==='practice'?caseTids.has(t.id):M.topicMatchesCategory(t,f.category)).sort((a,b)=>a.label.localeCompare(b.label,'cs'));
  const dates=[...new Set(base.flatMap(c=>(c.history||[]).map(h=>h.date)).filter(Boolean))].sort().reverse();
- const types=[...new Set(base.map(c=>c.type))];
  const scopes=Object.entries(scopeLabels).filter(([id])=>id!=='archive'||data.topics.some(t=>t.scope==='archive'));
  return '<div class="filters">'+select('scope','Rozsah učiva',scopes,f.scope,true)+selectCategory(groups,f.category)+select('topic','Téma / vzor',[['','Vše'],...ts.map(t=>[t.id,t.label])],f.topic,true)+
- (mode==='cases'?'':select('type','Typ otázky',[['','Vše'],...types.map(k=>[k,typeLabels[k]])],f.type))+
  select('origin','Původ otázky',[['','Vše'],...Object.entries(M.ORIGINS).filter(([k])=>k!=='reconstructed')],f.origin,true)+select('sourceDate','Termín v historii',[['','Vše'],...dates.map(x=>[x,x])],f.sourceDate)+select('state','Stav',[['','Vše'],...Object.entries(filterStateLabels)],f.state)+
  '<label class="field wide">Hledat<input data-filter="q" type="search" value="'+esc(f.q)+'" placeholder="Např. Visitor, DIP, DDS…" autocomplete="off"></label><div class="row">'+btn('Vyčistit filtry','clear-filter')+'</div>'+
  '<details class="filterspan filter-explanation"><summary>Jaký je rozdíl mezi rozsahem a původem?</summary><p class="fine"><strong>Rozsah</strong> určuje učivo. Oficiální složka Courses / Materials je hlavním podkladem pro zkoušku. Doplňkové přednášky pocházejí také z Courses, ale leží mimo tuto složku: Intro 2026, funkcionální vzory a Clean Code 2025 jsou v aktuálním rozvrhu, návrh API 2025 a datové architektury 2024 jsou navíc ze starších kurzových PDF. Poslední dva bloky nejsou v aktuálním rozvrhu jako samostatná výuková témata. Úvod ke kurzu výslovně odlišuje zkouškové Materials od přidané hodnoty přednášek.</p><p class="fine"><strong>Původ</strong> určuje, jak byla otázka vytvořena: z Materials, ze skutečně hlášeného tématu (FIT Wiki a studentské záznamy), jako nové tréninkové zadání, nebo z přednášky. Historické téma může mít také vlastní nové zadání. Refactoring.Guru, Fowler aj. jsou externí vysvětlující zdroje, nikoli nová povinná učiva mimo Courses.</p></details></div>';
@@ -253,8 +251,8 @@ function render(){
  syncNav();warning();if(route==='practice'||route==='cases')renderPractice();else if(route==='priority')renderPriority();else if(route==='bank')renderBank();else if(route==='progress')renderProgress();else if(route==='exam')renderExam();else printPage();
 }
 function navigate(hash){if(location.hash!=='#'+hash){location.hash=hash;}clearTimeout(searchTimer);readHash();render();window.scrollTo(0,0);}
-function targetTopic(id,mode){if(!topics[id])return;mode=mode||(topics[id].category==='practice'?'cases':'practice');Object.assign(filters[mode],defaults,{scope:'all',type:mode==='cases'?'case':'',topic:id});currentId=null;revealed=false;skipSet.clear();reviewMode=true;if(route!==mode)navigate(mode);reviewMode=true;currentId=null;revealed=false;render();}
-function targetCard(id){const c=cards[id];if(!c||c.examOnly)return;const mode=c.type==='case'?'cases':'practice';Object.assign(filters[mode],defaults,{scope:'all',topic:c.topicIds[0],type:c.type});skipSet.clear();reviewMode=true;currentId=id;revealed=false;if(route!==mode)navigate(mode);reviewMode=true;currentId=id;revealed=false;render();}
+function targetTopic(id,mode){if(!topics[id])return;mode=mode||(topics[id].category==='practice'?'cases':'practice');Object.assign(filters[mode],defaults,{scope:'all',topic:id});currentId=null;revealed=false;skipSet.clear();reviewMode=true;if(route!==mode)navigate(mode);reviewMode=true;currentId=null;revealed=false;render();}
+function targetCard(id){const c=cards[id];if(!c||c.examOnly)return;const mode=c.type==='case'?'cases':'practice';Object.assign(filters[mode],defaults,{scope:'all',topic:c.topicIds[0]});skipSet.clear();reviewMode=true;currentId=id;revealed=false;if(route!==mode)navigate(mode);reviewMode=true;currentId=id;revealed=false;render();}
 function choosePractice(filter){Object.assign(filters.practice,defaults,{scope:'all',...filter});skipSet.clear();currentId=null;revealed=false;reviewMode=true;if(route!=='practice')navigate('practice');reviewMode=true;render();}
 function updateScore(c,value){const d=state.examDrafts[routeId];if(!d?.submitted)return;const item=exams[routeId].sections.flatMap(s=>s.items).find(i=>i.cardId===c);if(!item)return;if(value.trim()==='')delete d.scores[c];else{const n=Number(value);if(!Number.isInteger(n)||n<0||n>item.points){delete d.scores[c];}else d.scores[c]=n;}save();
  const score=M.examScore(exams[routeId],d.scores),out=el('score-summary');if(out)out.textContent=score.points+' / 60 '+(score.complete?(score.passed?'· hranice zkoušky dosažena':'· pod hranicí zkoušky'):'· doplň body všech úloh');const button=view.querySelector('[data-action="exam-finish"]');if(button)button.disabled=!score.complete;
@@ -278,7 +276,7 @@ function changeFilter(name,value){
 view.addEventListener('click',ev=>{
  const b=ev.target.closest('button[data-action]');if(!b||b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id;
- if(a==='clear-filter'){if(route!=='bank')filterOpen[route]=true;Object.assign(filters[route],defaults,{scope:route==='practice'?'core':'all',type:route==='cases'?'case':''});skipSet.clear();currentId=null;revealed=false;bankShown=35;render();}
+ if(a==='clear-filter'){if(route!=='bank')filterOpen[route]=true;Object.assign(filters[route],defaults,{scope:route==='practice'?'core':'all'});skipSet.clear();currentId=null;revealed=false;bankShown=35;render();}
  else if(a==='refresh-queue'){skipSet.clear();currentId=null;revealed=false;render();}
  else if(a==='toggle-review'){reviewMode=!reviewMode;skipSet.clear();currentId=null;revealed=false;render();}
  else if(a==='show-answer'){revealed=true;render();announce('Odpověď odkryta. Ohodnoť vlastní výkon.');}

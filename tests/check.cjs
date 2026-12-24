@@ -95,4 +95,11 @@ check('app exposes one category control and no priority selector; preview explic
  assert.equal((app.match(/btn\('Zobrazit zadání','print-exam'/g)||[]).length,2);
  assert.ok(app.includes("a==='print-exam')navigate('print/'+id)")&&app.includes("a==='do-print')window.print()"));
 });
+check('exercise format does not appear as a selectable or hidden user filter',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.ok(!app.includes("select('type'")&&!app.includes('Typ otázky')&&!app.includes('f.type'));
+ assert.ok(!app.includes("scope:'all',type:")&&!app.includes('topic:c.topicIds[0],type:c.type'));
+ assert.ok(M.modeMatches(cards['case-05'],'cases',''));assert.ok(!M.modeMatches(cards['pr-lsp-01'],'cases',''));
+ assert.ok(study.every(c=>M.TYPES[c.type]));
+});
 console.log('Passed '+count+' assertions groups.');

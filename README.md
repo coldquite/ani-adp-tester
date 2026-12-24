@@ -4,7 +4,7 @@ Příprava na zkoušky ANI-ADP · FIT ČVUT · https://coldquite.github.io/ani-a
 Český statický trenér nové **písemné zkoušky**. Bez registrace, serverové databáze, externího AI či sestavení. Navazuje vzhledem a způsobem procvičování na ANI-SWE, ANI-KOP a ANI-NUR.
 
 ## Použití
-- [Procvičování](https://coldquite.github.io/ani-adp-tester/#practice): aktivní vyvolání odpovědi, stručný a podrobný klíč, diagramy, vlastní hodnocení, termíny opakování. Jeden výběr kategorie (principy, GoF / Non-GoF, architektury), filtry podle tématu, rozsahu Courses, původu a dovednosti.
+- [Procvičování](https://coldquite.github.io/ani-adp-tester/#practice): aktivní vyvolání odpovědi, stručný a podrobný klíč, diagramy, vlastní hodnocení, termíny opakování. Jeden výběr kategorie (principy, GoF / Non-GoF, architektury), filtry podle tématu, rozsahu Courses, původu, historie a stavu pokroku.
 - [Nejvyšší priorita](https://coldquite.github.io/ani-adp-tester/#priority): všech 170 studijních otázek seřazených podle autorského odhadu AI 1–10; počet doložených písemných variant s podobným zadáním, případně širším tématem. Známé duplikáty, ústní otázky a tréninkové rekonstrukce se nezapočítávají. Dvě varianty 4. 1. 2022 se počítají zvlášť. Nejde o statisticky vypočtenou pravděpodobnost ani shodu doslovného textu.
 - [Praktické úlohy](https://coldquite.github.io/ani-adp-tester/#cases): samostatně zvolit vhodný vzor, navrhnout role, projít komunikaci a obhájit kompromisy; řešení až po odkrytí.
 - [Písemné zkoušky](https://coldquite.github.io/ani-adp-tester/#exam): šest unikátních variant A–F, samostatné zadání a klíč, A4 PDF bez odpovědí. A/B rekonstruují okruhy ze dvou studentských hlášení 16. 12. 2026; C–F původní cvičné varianty.
