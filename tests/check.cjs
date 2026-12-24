@@ -53,4 +53,46 @@ check('old version-1 backup with no generation remains usable',()=>{let old=M.fr
 check('weak/star practice includes case-only and mixed study sets',()=>{let a=study.find(x=>x.type==='case'),b=study.find(x=>x.type!=='case'),st=M.fresh();st.bookmarks[a.id]=true;st.cards[a.id]=M.schedule(null,'again',t);assert.ok(!M.modeMatches(a,'practice',''));assert.ok(M.modeMatches(a,'practice','star'));assert.ok(M.modeMatches(a,'practice','weak'));assert.ok(M.cardMatches(a,{scope:'all',state:'star'},topics,st,t));assert.ok(M.cardMatches(a,{scope:'all',state:'weak'},topics,st,t));st.bookmarks[b.id]=true;assert.equal([a,b].filter(x=>M.modeMatches(x,'practice','star')&&M.cardMatches(x,{scope:'all',state:'star'},topics,st,t)).length,2);});
 check('rubrics align with the written prompt without requiring unstated subexamples',()=>{let e=cards['mock-e-practice-01'],d=cards['mock-d-patterns-02'];assert.ok(e.rubric.some(r=>r.criterion.includes('jeden konkrétní výraz')&&!r.criterion.includes('včetně negace')));assert.ok(d.rubric.some(r=>r.criterion.includes('očekávanou interakci')));assert.ok(!d.rubric.some(r=>r.criterion.includes('použití stubu')));});
 
+check('single category selector retains GoF, Non-GoF, SOLID and architectures',()=>{
+ const groups=M.categoryGroups(data.topics,true), keys=groups.flatMap(g=>g.options.map(x=>x[0]));
+ for(const k of ['principles','principles/solid','patterns','patterns/creational','patterns/structural','patterns/behavioral','patterns/non-gof','architecture/ui-layers','additional/dalsi-prednasky','practice'])assert.ok(keys.includes(k),k);
+ assert.equal(keys.length,new Set(keys).size);
+ for(const key of keys)assert.ok(M.categoryLabel(key));
+ const test=(id,f)=>M.cardMatches(cards[id],{scope:'all',...f},topics,fresh,t);
+ assert.ok(test('dp-multiton-01',{category:'patterns/non-gof'}));
+ assert.ok(!test('dp-prototype-01',{category:'patterns/non-gof'}));
+ assert.ok(test('dp-prototype-01',{category:'patterns/creational'}));
+ assert.ok(test('ar-mvc-01',{category:'architecture/ui-layers'}));
+ assert.ok(test('pr-lsp-01',{category:'principles/solid'}));
+ assert.ok(test('case-05',{category:'practice'}));
+ assert.ok(!test('dp-singleton-01',{category:'practice'}));
+});
+check('scope, one category and exact topic are a coherent conjunction',()=>{
+ const c0=cards['audit-is-a-vs-has-a'];assert.ok(c0.topicIds.some(id=>topics[id].category==='patterns'));
+ assert.ok(M.cardMatches(c0,{scope:'all',category:'patterns',topic:c0.topicIds.find(id=>topics[id].category==='patterns')},topics,fresh,t));
+ assert.ok(!M.cardMatches(cards['dp-singleton-01'],{scope:'additional',category:'patterns'},topics,fresh,t));
+ for(const card of study.filter(x=>x.topicIds.some(id=>topics[id].scope==='additional')))assert.ok(M.cardMatches(card,{scope:'additional'},topics,fresh,t));
+ const mixed=study.find(x=>x.topicIds.some(id=>topics[id].category==='patterns')&&x.topicIds.some(id=>topics[id].category==='principles'));
+ if(mixed){const id=mixed.topicIds.find(id=>topics[id].category==='principles');assert.ok(!M.cardMatches(mixed,{scope:'all',category:'patterns',topic:id},topics,fresh,t));}
+});
+check('ranking covers all 170 ordinary questions exactly once, integer estimates 1–10, no mock leak',()=>{
+ const rows=M.rankStudyCards(data);assert.equal(rows.length,study.length);assert.equal(new Set(rows.map(r=>r.id)).size,study.length);assert.ok(rows.every(r=>cards[r.id]&&!cards[r.id].examOnly&&Number.isInteger(r.score)&&r.score>=1&&r.score<=10&&r.count===r.occurrences.length&&r.count<=r.themeOccurrences.length));
+ assert.ok(rows.every((r,i)=>i===0||rows[i-1].score>r.score||rows[i-1].score===r.score&&rows[i-1].count>=r.count));
+});
+check('ranking deduplicates subquestions and variants and excludes synthetic, oral, duplicate, incomplete records',()=>{
+ const ev=M.writtenEvidence(data),allowed=new Set(['historical-report','historical-scan','partial-scan','current-student-report']);
+ assert.ok(ev.every(a=>allowed.has(data.sources.find(s=>s.id===a.sourceId).kind)&&['covered','related'].includes(a.status)));
+ const rows=M.rankStudyCards(data),get=id=>rows.find(r=>r.id===id);
+ assert.equal(get('dp-flyweight-01').count,4);assert.deepEqual(get('dp-flyweight-01').occurrences,['2026-12-16/A','2025-01-16','2022-01-04/F','2022-01-04/?']);
+ assert.ok(!get('dp-singleton-01').occurrences.includes('2020-01-16'));assert.ok(!get('dp-singleton-01').occurrences.includes('2022-01-11'));
+ assert.equal(get('pr-kiss-01').count,0);assert.equal(get('ex-api-design-01').score,1);
+ assert.ok(get('pr-lsp-01').score>get('pr-kiss-01').score);assert.ok(get('ar-mvc-01').score>get('ex-api-design-01').score);
+ const clone=JSON.parse(JSON.stringify(data));clone.audit.push(...clone.audit.filter(a=>a.sourceId==='report-2026-12-16-a'));assert.deepEqual(M.rankStudyCards(clone),rows);
+});
+check('app exposes one category control and no priority selector; preview explicitly uses the existing safe print route',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ assert.equal((app.match(/data-filter="category"/g)||[]).length,1);assert.ok(!app.includes("select('subcategory'")&&!app.includes("select('priority'"));
+ assert.equal((app.match(/btn\('Zobrazit zadání','print-exam'/g)||[]).length,2);
+ assert.ok(app.includes("a==='print-exam')navigate('print/'+id)")&&app.includes("a==='do-print')window.print()"));
+});
 console.log('Passed '+count+' assertions groups.');

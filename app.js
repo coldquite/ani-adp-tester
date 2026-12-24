@@ -9,12 +9,12 @@ const topics=M.makeIndex(data.topics),cards=M.makeIndex(data.cards),exams=M.make
 const activeCards=data.cards.filter(c=>!c.examOnly);
 const filterOpen={practice:false,cases:false};
 let state=M.fresh(),baseState=M.fresh(),persistedRaw=null,conflictMessage='',pendingWrite=false,pendingForce=false,writing=false,storageBlocked=false,originalRaw=null,saveFailed=false,route='practice',routeId='',lastHash='',currentId=null,revealed=false,skipSet=new Set(),sessionGradeCount=0,reviewMode=false,bankShown=35,showAllAudit=false,printKey=false;
-const defaults={scope:'core',category:'',subcategory:'',topic:'',type:'',origin:'',priority:'',sourceDate:'',state:'',q:''};
+const defaults={scope:'core',category:'',topic:'',type:'',origin:'',sourceDate:'',state:'',q:''};
 const filters={practice:{...defaults},cases:{...defaults,scope:'all',type:'case'},bank:{...defaults,scope:'all'}};
 const gradeLabels={again:'Znovu',hard:'Těžké',good:'Dobré',easy:'Snadné'};
 const stateLabels={new:'Nová',due:'K opakování',learning:'V učení',scheduled:'Naplánovaná'};
 const filterStateLabels={new:'Nové',due:'K opakování',learning:'V učení',scheduled:'Naplánované',weak:'Slabá místa',star:'Záložky'};
-const typeLabels=M.TYPES,categoryLabels=M.CATEGORIES,scopeLabels={core:'Hlavní látka Materials',additional:'Doplňující látka',all:'Vše aktuální',archive:'Archiv'};
+const typeLabels=M.TYPES,categoryLabels=M.CATEGORIES,scopeLabels={core:'Courses / Materials (zkouškové učivo)',additional:'Courses / přednášky mimo Materials',all:'Celý bank (Materials + přednášky)',archive:'Archivní učivo mimo aktuální rozsah'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const txt=x=>esc(x);
 const safeUrl=url=>{try{const u=new URL(String(url));return u.protocol==='https:'?esc(u.href):'#';}catch{return '#';}};
@@ -24,8 +24,6 @@ const formatDate=n=>new Intl.DateTimeFormat('cs-CZ',{dateStyle:'medium',timeStyl
 const prose=s=>'<div class="prose">'+txt(s)+'</div>';
 const diagram=s=>s&&String(s).trim()?'<pre class="diagram" aria-label="Diagram nebo ukázka"><code>'+txt(s)+'</code></pre>':'';
 const labelTopic=id=>topics[id]?.label||id;
-const catOf=t=>categoryLabels[t.category]||t.category;
-const subOf=t=>M.SUBCATS[t.subcategory]||t.subcategory;
 const topicList=c=>c.topicIds.map(labelTopic).join(' · ');
 const cardStatus=c=>M.status(state.cards[c.id],time());
 const btn=(label,action,options={})=>'<button type="button" class="btn'+(options.primary?' primary':'')+(options.danger?' danger':'')+(options.className?' '+esc(options.className):'')+'" data-action="'+esc(action)+'"'+(options.id?' data-id="'+esc(options.id)+'"':'')+(options.grade?' data-grade="'+esc(options.grade)+'"':'')+(options.disabled?' disabled':'')+(options.pressed!==undefined?' aria-pressed="'+String(options.pressed)+'"':'')+'>'+txt(label)+'</button>';
@@ -97,26 +95,32 @@ function opt(value,label,selected){return '<option value="'+esc(value)+'"'+(valu
 function select(name,label,options,selected,wide=false){
  return '<label class="field'+(wide?' wide':'')+'">'+txt(label)+'<select data-filter="'+esc(name)+'" aria-label="'+esc(label)+'">'+options.map(x=>opt(x[0],x[1],selected)).join('')+'</select></label>';
 }
+function selectCategory(groups,selected){
+ return '<label class="field wide">Kategorie<select data-filter="category" aria-label="Kategorie">'+opt('','Všechny kategorie',selected)+groups.map(g=>'<optgroup label="'+esc(g.label)+'">'+g.options.map(x=>opt(x[0],x[1],selected)).join('')+'</optgroup>').join('')+'</select></label>';
+}
 function matchingBase(mode){
  return activeCards.filter(c=>M.modeMatches(c,mode,filters[mode]?.state));
 }
 function getFilter(mode){return filters[mode];}
 function match(mode){const f=getFilter(mode);return matchingBase(mode).filter(c=>M.cardMatches(c,f,topics,state,time()));}
 function renderFilters(mode){
- const f=getFilter(mode),base=matchingBase(mode),tids=new Set(base.flatMap(c=>c.topicIds)),eligible=data.topics.filter(t=>tids.has(t.id)&&(f.scope==='all'?t.scope!=='archive':f.scope?t.scope===f.scope:true)),categories=[...new Set(eligible.map(t=>t.category))];
- const subs=[...new Set(eligible.filter(t=>!f.category||t.category===f.category).map(t=>t.subcategory))];
- const ts=eligible.filter(t=>(!f.category||t.category===f.category)&&(!f.subcategory||t.subcategory===f.subcategory)).sort((a,b)=>a.label.localeCompare(b.label,'cs'));
+ const f=getFilter(mode),base=matchingBase(mode),scoped=base.filter(c=>c.topicIds.some(id=>M.topicMatchesScope(topics[id],f.scope))),tids=new Set(scoped.flatMap(c=>c.topicIds));
+ const eligible=data.topics.filter(t=>tids.has(t.id)&&M.topicMatchesScope(t,f.scope));
+ const groups=M.categoryGroups(eligible,scoped.some(c=>c.type==='case'));
+ const caseTids=new Set(scoped.filter(c=>c.type==='case').flatMap(c=>c.topicIds));
+ const ts=eligible.filter(t=>f.category==='practice'?caseTids.has(t.id):M.topicMatchesCategory(t,f.category)).sort((a,b)=>a.label.localeCompare(b.label,'cs'));
  const dates=[...new Set(base.flatMap(c=>(c.history||[]).map(h=>h.date)).filter(Boolean))].sort().reverse();
  const types=[...new Set(base.map(c=>c.type))];
  const scopes=Object.entries(scopeLabels).filter(([id])=>id!=='archive'||data.topics.some(t=>t.scope==='archive'));
- return '<div class="filters">'+select('scope','Rozsah',scopes,f.scope)+select('category','Kategorie',[['','Vše'],...categories.map(k=>[k,categoryLabels[k]])],f.category)+select('subcategory','Podkategorie',[['','Vše'],...subs.map(k=>[k,M.SUBCATS[k]||k])],f.subcategory)+select('topic','Téma / vzor',[['','Vše'],...ts.map(t=>[t.id,t.label])],f.topic)+
+ return '<div class="filters">'+select('scope','Rozsah učiva',scopes,f.scope,true)+selectCategory(groups,f.category)+select('topic','Téma / vzor',[['','Vše'],...ts.map(t=>[t.id,t.label])],f.topic,true)+
  (mode==='cases'?'':select('type','Typ otázky',[['','Vše'],...types.map(k=>[k,typeLabels[k]])],f.type))+
- select('origin','Původ',[['','Vše'],...Object.entries(M.ORIGINS).filter(([k])=>k!=='reconstructed')],f.origin)+select('priority','Priorita',[['','Vše'],...Object.entries(M.PRIORITIES)],f.priority)+select('sourceDate','Termín v historii',[['','Vše'],...dates.map(x=>[x,x])],f.sourceDate)+select('state','Stav',[['','Vše'],...Object.entries(filterStateLabels)],f.state)+
- '<label class="field wide">Hledat<input data-filter="q" type="search" value="'+esc(f.q)+'" placeholder="Např. Visitor, DIP, DDS…" autocomplete="off"></label><div class="row">'+btn('Vyčistit filtry','clear-filter')+'</div></div>';
+ select('origin','Původ otázky',[['','Vše'],...Object.entries(M.ORIGINS).filter(([k])=>k!=='reconstructed')],f.origin,true)+select('sourceDate','Termín v historii',[['','Vše'],...dates.map(x=>[x,x])],f.sourceDate)+select('state','Stav',[['','Vše'],...Object.entries(filterStateLabels)],f.state)+
+ '<label class="field wide">Hledat<input data-filter="q" type="search" value="'+esc(f.q)+'" placeholder="Např. Visitor, DIP, DDS…" autocomplete="off"></label><div class="row">'+btn('Vyčistit filtry','clear-filter')+'</div>'+
+ '<details class="filterspan filter-explanation"><summary>Jaký je rozdíl mezi rozsahem a původem?</summary><p class="fine"><strong>Rozsah</strong> určuje učivo. Oficiální složka Courses / Materials je hlavním podkladem pro zkoušku. Doplňkové přednášky pocházejí také z Courses, ale leží mimo tuto složku: Intro 2026, funkcionální vzory a Clean Code 2025 jsou v aktuálním rozvrhu, návrh API 2025 a datové architektury 2024 jsou navíc ze starších kurzových PDF. Poslední dva bloky nejsou v aktuálním rozvrhu jako samostatná výuková témata. Úvod ke kurzu výslovně odlišuje zkouškové Materials od přidané hodnoty přednášek.</p><p class="fine"><strong>Původ</strong> určuje, jak byla otázka vytvořena: z Materials, ze skutečně hlášeného tématu (FIT Wiki a studentské záznamy), jako nové tréninkové zadání, nebo z přednášky. Historické téma může mít také vlastní nové zadání. Refactoring.Guru, Fowler aj. jsou externí vysvětlující zdroje, nikoli nová povinná učiva mimo Courses.</p></details></div>';
 }
 function questionMeta(c,includeAnswer=false){
  let marks=tag(typeLabels[c.type]||c.type)+tag(String(c.points)+' b.');
- if(includeAnswer){marks+=tag(topicList(c));if(c.priority==='critical'||c.priority==='high')marks+=tag(M.PRIORITIES[c.priority],c.priority);if(c.history?.length)marks+=tag('Historická témata','history');}
+ if(includeAnswer){marks+=tag(topicList(c));if(c.history?.length)marks+=tag('Doložená historie','history');}
  return marks;
 }
 function sourceList(c){
@@ -144,7 +148,7 @@ function renderPractice(){
  if(!currentId||!queue.some(c=>c.id===currentId)){currentId=queue[0]?.id||null;revealed=false;}
  const c=currentId?cards[currentId]:null,s=M.stats(list,state,time());
  let html=intro(isCases?'Aplikace vzorů':'Aktivní vybavování',isCases?'Praktické úlohy':'Procvičování',isCases?'Vyber řešení, načrtni role na papír a obhaj svůj návrh. Většinou existuje více technicky obhajitelných řešení.':'Nejdřív si odpověz sám, teprve poté odkryj vzor. Fronta řadí splatné karty před nové; hodnocení posouvá termín opakování.');
- html+='<section class="box practice-controls"><details class="study-filters" data-filter-panel'+(filterOpen[route]?' open':'')+'><summary>Filtry a tematické sady'+(f.topic?' · '+txt(labelTopic(f.topic)):f.category?' · '+txt(categoryLabels[f.category]):'')+'</summary>'+renderFilters(route)+'</details>'+practiceStats(list)+'<div class="row">'+btn(reviewMode?'Návrat k plánovanému opakování':'Procházet bez ohledu na termín','toggle-review',{pressed:reviewMode})+btn('Obnovit frontu','refresh-queue')+'</div><p class="fine">'+(reviewMode?'Volný režim pro cílené opakování. Termín se mění jen po hodnocení.':'Denní limit nových karet: '+(state.settings.newLimit||'bez limitu')+' · '+sessionGradeCount+' hodnocení v této relaci.')+'</p></section>';
+ html+='<section class="box practice-controls"><details class="study-filters" data-filter-panel'+(filterOpen[route]?' open':'')+'><summary>Filtry a tematické sady'+(f.topic?' · '+txt(labelTopic(f.topic)):f.category?' · '+txt(M.categoryLabel(f.category)):'')+'</summary>'+renderFilters(route)+'</details>'+practiceStats(list)+'<div class="row">'+btn(reviewMode?'Návrat k plánovanému opakování':'Procházet bez ohledu na termín','toggle-review',{pressed:reviewMode})+btn('Obnovit frontu','refresh-queue')+'</div><p class="fine">'+(reviewMode?'Volný režim pro cílené opakování. Termín se mění jen po hodnocení.':'Denní limit nových karet: '+(state.settings.newLimit||'bez limitu')+' · '+sessionGradeCount+' hodnocení v této relaci.')+'</p></section>';
  if(!c){html+='<section class="box empty"><h2>'+(list.length?'Pro vybranou frontu je hotovo.':'Tomuto výběru neodpovídají žádné otázky.')+'</h2><p>'+(list.length?'Naplánované karty zůstanou v pokroku; můžeš změnit filtr nebo projít karty mimo termín.':'Změň nebo vymaž filtr.')+'</p><div class="actions">'+btn('Otevřít můj pokrok','go-progress',{primary:true})+(list.length?btn('Procházet všechny ve výběru','toggle-review'):'')+'</div></section>';view.innerHTML=html;return;}
  const r=state.cards[c.id],hideLabels=!revealed;
  html+='<article class="qcard"><header class="qhead"><div class="meta"><span class="onblue">'+txt(typeLabels[c.type])+'</span><span class="onblue">'+c.points+' b. tréninkově</span><span class="qstate">'+txt(stateLabels[cardStatus(c)])+' · '+queue.length+' ve frontě</span></div><h2>'+txt(c.prompt)+'</h2></header><div class="body">'+diagram(c.questionDiagram)+
@@ -156,15 +160,16 @@ function renderPractice(){
  view.innerHTML=html;
 }
 
-function rankEntries(){
- if(Array.isArray(data.ranked)&&data.ranked.length)return data.ranked;
- return data.topics.filter(t=>t.scope==='core').map(t=>{const cs=activeCards.filter(c=>c.topicIds.includes(t.id)),dates=[...new Set(cs.flatMap(c=>(c.history||[]).map(h=>h.date)))].sort().reverse();return {topicId:t.id,cardIds:cs.map(c=>c.id),dates,reason:dates.length?'Doložené téma ve studentských záznamech.':'Součást aktuálních Materials.',order:dates.includes('2026-12-16')?0:dates.length?1:2};}).sort((a,b)=>a.order-b.order||b.dates.length-a.dates.length||a.topicId.localeCompare(b.topicId)).slice(0,30).map((r,i)=>({...r,rank:i+1}));
-}
 function renderPriority(){
- let ranked=rankEntries(),html=intro('Co opakovat nejdřív','Nejvyšší priorita','Pořadí pro přípravu, nikoli odhad pravděpodobnosti. Největší váhu mají doložené varianty z 16. 12. 2026, pak opakující se aktuální témata a praktická hodnota.');
- html+='<div class="callout"><strong>Pracovní model písemné zkoušky</strong><p>Principy <strong>9</strong> · návrhové vzory <strong>13</strong> · architektury <strong>18</strong> · praktická úloha <strong>20</strong> = <strong>60 b.</strong> Toto rozdělení pozorujeme v hlášeních z prosince 2026, nikoli v závazném předpisu pro každý termín. Oficiální minimum je 30/60.</p></div><section class="box">';
- ranked.forEach((r,i)=>{const t=topics[r.topicId],related=(r.cardIds||[]).filter(cid=>cards[cid]&&!cards[cid].examOnly);if(!t&&!related.length)return;const title=r.question||r.title||t?.label||related.map(x=>labelTopic(cards[x].topicIds[0])).join(' / ');html+='<article class="rankrow"><span class="ranknum">'+(r.rank||i+1)+'</span><div><h3>'+txt(title)+'</h3><div class="row">'+(t?tag(catOf(t)):tag('Aplikační dovednost'))+(r.tier?tag(r.tier,'high'):'')+(r.dates?.length?tag(r.dates.join(' · '),'history'):'')+'</div><p class="prose">'+txt(r.reason||r.note||'Aktuální téma; pořadí vychází z kurzu.')+'</p>'+(r.sourceRefs?.length?'<ul class="src">'+r.sourceRefs.map(x=>'<li>'+link(x.title,x.url)+'</li>').join('')+'</ul>':'')+'<div class="actions">'+(t?btn('Procvičit téma','study-topic',{id:t.id,primary:true}):'')+(related[0]?btn('Otevřít otázku','open-card',{id:related[0]}):'')+'</div></div></article>';});
- html+='</section><div class="callout">'+txt(data.rankingMethod||'Žádný další termín není zaručený.')+' Úplná sada v Přehledu obsahuje i témata s nižší prioritou, aby příprava nebyla zúžená na minulý test.</div>';view.innerHTML=html;
+ const ranked=M.rankStudyCards(data);
+ const dates=items=>items.map(key=>{const [date,v]=key.split('/');return date+(v==='?'?' · varianta bez označení':v?' · '+v:'');}).join('; ')||'žádná doložená varianta';
+ let html=intro('Co opakovat nejdřív','Nejvyšší priorita','Všech '+ranked.length+' studijních otázek od nejpravděpodobnějších podle odhadu AI (1–10), nikoli procentuální pravděpodobnost. Kliknutím otevřeš otázku.');
+ html+='<section class="box ranked-box"><p class="fine">Výskyt = počet různých písemných variant, které obsahovaly podobné zadání nebo mapovanou dovednost; nejde o stejný doslovný text. Je-li doložen jen širší výskyt tématu, je uveden menším písmem. Nezapočítáváme AI cvičení, rekonstrukce, ústní ani duplicitní záznamy. Odhad zohledňuje hlavně 16. 12. 2026, opakování a aktuální Courses / Materials.</p><table class="rank-table"><colgroup><col class="rank-position"><col><col class="rank-count"><col class="rank-score"></colgroup><thead><tr><th scope="col">#</th><th scope="col">Otázka</th><th scope="col">Výskyt</th><th scope="col">AI 1–10</th></tr></thead><tbody>';
+ ranked.forEach((r,i)=>{
+   const c=cards[r.id],note='Podobná zadání: '+dates(r.occurrences)+'. Širší téma: '+dates(r.themeOccurrences)+'.';
+   html+='<tr><td class="rank-index">'+(i+1)+'</td><td><button type="button" class="rank-question" data-action="open-card" data-id="'+esc(c.id)+'">'+txt(c.prompt)+'</button></td><td class="rank-occurrence" title="'+esc(note)+'"><span aria-label="'+esc(note)+'">'+r.count+'×</span>'+(r.themeOccurrences.length!==r.count?'<small>téma '+r.themeOccurrences.length+'×</small>':'')+'</td><td class="rank-score-cell"><strong>'+r.score+'/10</strong></td></tr>';
+ });
+ html+='</tbody></table></section>';view.innerHTML=html;
 }
 function renderBank(){
  const f=filters.bank,matched=match('bank').sort((a,b)=>M.priority(a)-M.priority(b)||a.id.localeCompare(b.id));
@@ -175,9 +180,9 @@ function renderBank(){
  html+='</div><details><summary>Všechna jednotlivá témata ('+data.topics.filter(t=>t.scope!=='archive').length+')</summary>';
  for(const [k,l] of Object.entries(counts)){const ts=data.topics.filter(t=>t.category===k&&t.scope!=='archive');if(!ts.length)continue;html+='<div class="subheading">'+txt(l)+'</div><div class="row">';for(const t of ts)html+=btn(t.label,'bank-topic',{id:t.id,pressed:f.topic===t.id});html+='</div>';}
  html+='</details></section><section class="box">'+renderFilters('bank')+'<div class="strip"><b>'+matched.length+'</b> odpovídajících otázek · celkem '+activeCards.length+' studijních otázek</div>';
- for(const c of matched.slice(0,bankShown)){html+='<details class="bankitem"><summary><span class="summaryline">'+tag(topicList(c))+tag(typeLabels[c.type])+tag(c.points+' b.')+(c.priority==='critical'?tag('Nejvyšší','critical'):'')+'</span><span class="prose">'+txt(c.prompt)+'</span></summary>'+diagram(c.questionDiagram)+answer(c,{expanded:false})+'<div class="row">'+btn('Procvičit tuto otázku','open-card',{id:c.id,primary:true})+btn(state.bookmarks[c.id]?'★ Uloženo':'☆ Záložka','bookmark',{id:c.id,pressed:!!state.bookmarks[c.id],className:'stars'})+'</div></details>';}
+ for(const c of matched.slice(0,bankShown)){html+='<details class="bankitem"><summary><span class="summaryline">'+tag(topicList(c))+tag(typeLabels[c.type])+tag(c.points+' b.')+'</span><span class="prose">'+txt(c.prompt)+'</span></summary>'+diagram(c.questionDiagram)+answer(c,{expanded:false})+'<div class="row">'+btn('Procvičit tuto otázku','open-card',{id:c.id,primary:true})+btn(state.bookmarks[c.id]?'★ Uloženo':'☆ Záložka','bookmark',{id:c.id,pressed:!!state.bookmarks[c.id],className:'stars'})+'</div></details>';}
  if(matched.length>bankShown)html+=btn('Zobrazit dalších '+Math.min(35,matched.length-bankShown),'bank-more');if(!matched.length)html+='<p class="muted">Žádná otázka neodpovídá filtrům.</p>';html+='</section>';
- html+='<section class="box"><h2>Zdroje a metodika</h2><p>'+link('Oficiální Materials', 'https://courses.fit.cvut.cz/NI-ADP/materials/index.html')+' · '+link('Podmínky zkoušky', 'https://courses.fit.cvut.cz/NI-ADP/exam/index.html')+' · '+link('Hodnocení', 'https://courses.fit.cvut.cz/NI-ADP/classification/index.html')+' · '+link('Refactoring.Guru', 'https://refactoring.guru/design-patterns/catalog')+'</p><p class="fine">Podklady FIT ČVUT: export dokumentace 26. 11. 2026, výuka ZS 2026/27. Studentské reporty slouží k doložení témat; otázky i příklady jsou výukové parafráze / původní práce. Některé stránky Courses a FIT Wiki vyžadují přihlášení. Výklady navíc neznamenají, že jsou nezbytné ke zkoušce.</p>';
+ html+='<section class="box"><h2>Zdroje a metodika</h2><p>'+link('Oficiální Materials', 'https://courses.fit.cvut.cz/NI-ADP/materials/index.html')+' · '+link('Podmínky zkoušky', 'https://courses.fit.cvut.cz/NI-ADP/exam/index.html')+' · '+link('Hodnocení', 'https://courses.fit.cvut.cz/NI-ADP/classification/index.html')+' · '+link('Refactoring.Guru', 'https://refactoring.guru/design-patterns/catalog')+'</p><p class="fine">Podklady FIT ČVUT: export dokumentace 26. 11. 2026, výuka ZS 2026/27. Studentské reporty slouží k doložení témat; otázky i příklady jsou výukové parafráze / původní práce. Některé stránky Courses a FIT Wiki vyžadují přihlášení. Hlavním zkouškovým podkladem je složka Courses / Materials. Přednášky Intro 2026, funkcionální vzory 2025 a Clean Code 2025 jsou v aktuálním rozvrhu mimo tuto složku; API 2025 a datové architektury 2024 jsou starší přiložené přednášky Courses mimo jeho samostatné bloky. Zdroje mimo Courses (např. Refactoring.Guru, Fowler) pouze vysvětlují již vybrané učivo, nerozšiřují požadavky zkoušky.</p>';
  if(data.audit?.length){
  const counts={};for(const a of data.audit)counts[a.status]=(counts[a.status]||0)+1;
  const statuses={covered:'Pokryto',duplicate:'Doložený opakovaný výskyt',archival:'Archivní / mimo hlavní rozsah',incomplete:'Neúplný zdroj',oral:'Doložené ústní téma',related:'Dochované téma / související procvičení',pending:'Čeká na ověření'};
@@ -209,9 +214,9 @@ function renderExam(){
  html+='<div class="callout"><strong>Oficiálně:</strong> 60 bodů, minimum 30; 1–2 otázky k principům, 1–3 ke vzorům, 1–2 k architekturám a 1–2 praktické. Při simulaci používáme rozložení 9 + 13 + 18 + 20 podle dvou hlášení z prosince 2026. Čas a povolené pomůcky v dostupném popisu nejsou určeny. Dosažení 30 bodů je hranice zkoušky, nikoli celý předmět.</div>';
  if(!routeId||!exams[routeId]){
  html+='<section class="box"><h2>Vyber variantu</h2><p class="fine">A/B: odvozené od prosincových reportů 2026, vlastní parafráze a rubriky. C–F: nové tréninkové varianty, stejná pracovní struktura. Očekávaný vzor v praktické úloze není v zadání označen.</p><div class="grid2 exam-list">';
- for(const e of data.exams){const d=state.examDrafts[e.id],runs=state.results.filter(r=>r.examId===e.id);html+='<article class="tile"><div class="row">'+tag(e.origin==='reconstructed'?'Rekonstrukce':'Nová varianta',e.origin==='reconstructed'?'history':'')+tag('60 b.')+'</div><h3>'+txt(e.title)+'</h3><div class="fine">'+(d?d.submitted?'Odevzdáno · čeká na sebehodnocení':'Rozpracováno':runs.length?'Dokončených pokusů: '+runs.length:'Připraveno k řešení')+'</div><div class="actions">'+btn(d?'Pokračovat':'Začít','exam-open',{id:e.id,primary:true})+btn('Tisk zadání','print-exam',{id:e.id})+pdfLink(e.id)+(runs.length?btn('Tisk klíče','print-key',{id:e.id}):'')+'</div></article>';}
+ for(const e of data.exams){const d=state.examDrafts[e.id],runs=state.results.filter(r=>r.examId===e.id);html+='<article class="tile"><div class="row">'+tag(e.origin==='reconstructed'?'Rekonstrukce':'Nová varianta',e.origin==='reconstructed'?'history':'')+tag('60 b.')+'</div><h3>'+txt(e.title)+'</h3><div class="fine">'+(d?d.submitted?'Odevzdáno · čeká na sebehodnocení':'Rozpracováno':runs.length?'Dokončených pokusů: '+runs.length:'Připraveno k řešení')+'</div><div class="actions">'+btn(d?'Pokračovat':'Začít','exam-open',{id:e.id,primary:true})+btn('Zobrazit zadání','print-exam',{id:e.id})+pdfLink(e.id)+(runs.length?btn('Tisk klíče','print-key',{id:e.id}):'')+'</div></article>';}
  html+='</div></section><p class="fine">Tisk A4 neobsahuje řešení ani doprovodné studijní odkazy; klíč je zvlášť. Historická adaptace neznamená přesnou kopii originálního testu.</p>';view.innerHTML=html;return;}
- const e=exams[routeId],d=getExamDraft(routeId),header='<div class="spread"><div><h2>'+txt(e.title)+'</h2><p class="fine">'+txt(e.origin==='reconstructed'?'Rekonstrukce podle studentského záznamu; doplněná vlastní zadání a tréninkové bodování.':'Nová cvičná varianta; ne skutečný historický test.')+'</p></div><div class="actions">'+btn('Tisk zadání','print-exam',{id:e.id})+pdfLink(e.id)+btn('Všechny varianty','exam-back')+'</div></div>';
+ const e=exams[routeId],d=getExamDraft(routeId),header='<div class="spread"><div><h2>'+txt(e.title)+'</h2><p class="fine">'+txt(e.origin==='reconstructed'?'Rekonstrukce podle studentského záznamu; doplněná vlastní zadání a tréninkové bodování.':'Nová cvičná varianta; ne skutečný historický test.')+'</p></div><div class="actions">'+btn('Zobrazit zadání','print-exam',{id:e.id})+pdfLink(e.id)+btn('Všechny varianty','exam-back')+'</div></div>';
  html+='<section class="box">'+header;
  if(!d){html+='<p>Vyřeš všechny čtyři bloky. Až skončíš, odevzdej zadání a porovnej řešení s klíčem. Čas se pouze orientačně zaznamenává.</p>'+btn('Začít','exam-open',{id:e.id,primary:true})+'</section>';view.innerHTML=html;return;}
  html+='<p class="fine">Začátek: '+txt(formatDate(d.startedAt))+' · '+(d.submitted?'Odevzdáno, odpovědi jsou uzamčené.':'Koncept odpovědí se ukládá automaticky; můžeš se vrátit později.')+'</p></section>';
@@ -266,9 +271,8 @@ function doRating(g){if(!revealed||!currentId||!cards[currentId]||!M.GRADES.incl
 function finishExam(id){const e=exams[id],d=state.examDrafts[id];if(!e||!d?.submitted)return;const s=M.examScore(e,d.scores);if(!s.complete){alert('Ohodnoť všechny úlohy včetně nul.');return;}state.results.push({examId:id,at:time(),points:s.points,sections:s.sections});delete state.examDrafts[id];save();navigate('progress');announce('Výsledek simulace uložen: '+s.points+' z 60.');}
 function changeFilter(name,value){
  const f=filters[route];if(!f||!(name in f))return;
- f[name]=value;if(name==='scope'){f.category='';f.subcategory='';f.topic='';}
- else if(name==='category'){f.subcategory='';f.topic='';}
- else if(name==='subcategory')f.topic='';
+ f[name]=value;if(name==='scope'){f.category='';f.topic='';}
+ else if(name==='category')f.topic='';
  if(route==='bank')bankShown=35;else{currentId=null;revealed=false;skipSet.clear();}
 }
 view.addEventListener('click',ev=>{
@@ -287,8 +291,8 @@ view.addEventListener('click',ev=>{
  else if(a==='open-card')targetCard(id);
  else if(a==='weak-practice')choosePractice({state:'weak'});
  else if(a==='star-practice')choosePractice({state:'star'});
- else if(a==='bank-category'){Object.assign(filters.bank,{category:id,subcategory:'',topic:'',scope:'all'});bankShown=35;render();}
- else if(a==='bank-topic'){if(!topics[id])return;Object.assign(filters.bank,{scope:'all',category:topics[id].category,subcategory:topics[id].subcategory,topic:id});bankShown=35;render();}
+ else if(a==='bank-category'){Object.assign(filters.bank,{category:id,topic:'',scope:'all'});bankShown=35;render();}
+ else if(a==='bank-topic'){if(!topics[id])return;Object.assign(filters.bank,{scope:'all',category:topics[id].category,topic:id});bankShown=35;render();}
  else if(a==='bank-more'){bankShown+=35;render();}
  else if(a==='audit-more'){showAllAudit=true;const details=b.closest('details');render();[...view.querySelectorAll('details')].find(x=>x.querySelector('summary')?.textContent.startsWith('Audit '))?.setAttribute('open','');}
  else if(a==='exam-open')startExam(id);

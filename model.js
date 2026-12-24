@@ -5,7 +5,7 @@ const KEY='ani-adp:progress:v1', VERSION=1, DAY=86400000, MIN=60000, INTERVALS=[
 const CATEGORIES={principles:'Principy dobrého návrhu',patterns:'Návrhové vzory',architecture:'Architektury a další',additional:'Doplňující přednášky',practice:'Praktická část'};
 const SUBCATS={solid:'SOLID',principles:'Další principy',general:'Základy návrhu',creational:'Vytvářecí (GoF)',structural:'Strukturální (GoF)',behavioral:'Behaviorální (GoF)','non-gof':'Non-GoF',concurrency:'Souběžnost a prostředky',testing:'DI a testovatelnost',types:'Typy a absence',resource:'Tvorba a životní cyklus',ui:'UI a vrstvy',distributed:'Distribuované systémy',integration:'Integrace a události',knowledge:'Pravidla a znalosti',operations:'DevOps a reactive',functional:'Funkcionální vzory',clean:'Clean Code',api:'API design',data:'Datové architektury',intro:'Úvod',mixed:'Kombinované úlohy','non-gof-di-testing':'Non-GoF · DI a testování','non-gof-concurrency':'Non-GoF · souběžnost','non-gof-creation-resource':'Non-GoF · tvorba a prostředky','non-gof-type-absence':'Non-GoF · typy a absence','ui-layers':'UI a vrstvy','integration-events':'Integrace a události',related:'DevOps a reactive','knowledge-rules':'Pravidla a znalosti','zaklady-navrhu':'Základy návrhu','funkcionalni-vzory':'Funkcionální vzory','cisty-kod':'Clean Code','dalsi-prednasky':'Další přednášky',design:'Návrh řešení'};
 const TYPES={theory:'Teorie',comparison:'Srovnání',diagram:'Diagram / vztahy',refactor:'Analýza / refaktoring',case:'Praktická úloha'};
-const ORIGINS={materials:'Materials',history:'Historická témata',generated:'Nová cvičení',lecture:'Přednášky',reconstructed:'Rekonstrukce'};
+const ORIGINS={materials:'Vlastní otázka podle Courses / Materials',history:'Doložené zkouškové téma (FIT Wiki aj.)',generated:'Nová vlastní tréninková úloha',lecture:'Podle přednášek na Courses',reconstructed:'Rekonstrukce písemné zkoušky'};
 const PRIORITIES={critical:'Nejvyšší',high:'Vysoká',normal:'Standardní',supplementary:'Doplňující'};
 const SECTIONS=['principles','patterns','architecture','practice'];
 const WEIGHTS={principles:9,patterns:13,architecture:18,practice:20};
@@ -31,23 +31,44 @@ function status(record,now){if(!record)return 'new';if(record.dueAt<=now)return 
 function norm(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
 function priority(c){return ['critical','high','normal','supplementary'].indexOf(c.priority)<0?3:['critical','high','normal','supplementary'].indexOf(c.priority);}
 function topicCategories(card,topics){return (card.topicIds||[]).map(id=>topics[id]).filter(Boolean);}
+const CATEGORY_SLICES={
+ principles:[['solid','SOLID'],['general','Další principy']],
+ patterns:[['creational','Vytvářecí (GoF)'],['structural','Strukturální (GoF)'],['behavioral','Behaviorální (GoF)'],['non-gof','Non-GoF']],
+ architecture:[['ui-layers','UI a vrstvy'],['integration-events','Integrace a události'],['distributed','Distribuované systémy'],['knowledge-rules','Pravidla a znalosti'],['related','DevOps a reactive']],
+ additional:[['zaklady-navrhu','Úvod a základy návrhu'],['funkcionalni-vzory','Funkcionální vzory'],['cisty-kod','Clean Code'],['dalsi-prednasky','Starší doplňkové přednášky']],
+ practice:[]
+};
+function topicMatchesCategory(t,category){
+ if(!category)return true;
+ const [group,slice]=category.split('/');
+ return t.category===group&&(!slice||(slice==='non-gof'?t.subcategory==='non-gof'||t.subcategory.startsWith('non-gof-'):t.subcategory===slice));
+}
+function categoryLabel(value){
+ if(!value)return 'Všechny kategorie';
+ const [group,slice]=value.split('/');
+ return (slice?CATEGORY_SLICES[group]?.find(x=>x[0]===slice)?.[1]:CATEGORIES[group])||value;
+}
+function categoryGroups(eligible,hasCases=false){
+ return Object.entries(CATEGORIES).flatMap(([group,title])=>{
+   if(group==='practice'?!hasCases:!eligible.some(t=>t.category===group))return [];
+   const slices=(CATEGORY_SLICES[group]||[]).filter(([id])=>eligible.some(t=>topicMatchesCategory(t,group+'/'+id)));
+   return [{label:title,options:[[group,title+(slices.length?' (vše)':'')],...slices.map(([id,label])=>[group+'/'+id,label])]}];
+ });
+}
+function topicMatchesScope(t,scope){return scope&&scope!=='all'?t.scope===scope:t.scope!=='archive';}
+
 function searchText(card,topics){return norm([card.prompt,card.short,card.long,card.concepts?.join(' '),card.history?.map(h=>[h.date,h.variant,h.note].join(' ')).join(' '),topicCategories(card,topics).map(t=>[t.label,t.id,t.subcategory].join(' ')).join(' ')].join(' '));}
 function cardMatches(c,filter,topics,state,now,opts={}){
  if(c.examOnly&&!opts.includeExam)return false;
- const ts=topicCategories(c,topics),inScope=ts.some(t=>t.scope!=='archive');
- if(filter.scope==='core'&&!ts.some(t=>t.scope==='core'))return false;
- if(filter.scope==='additional'&&!ts.some(t=>t.scope==='additional'))return false;
- if(filter.scope==='archive'&&!ts.some(t=>t.scope==='archive'))return false;
- if((!filter.scope||filter.scope==='all')&&!inScope)return false;
- if(filter.category&&!(filter.category==='practice'?c.type==='case':ts.some(t=>t.category===filter.category)))return false;
- if(filter.subcategory&&!ts.some(t=>t.subcategory===filter.subcategory))return false;
- if(filter.topic&&!c.topicIds.includes(filter.topic))return false;
+ const ts=topicCategories(c,topics);
+ if(filter.category==='practice'&&c.type!=='case')return false;
+ // Scope, category and selected topic must describe the same topic.
+ if(!ts.some(t=>topicMatchesScope(t,filter.scope)&&(filter.category==='practice'||topicMatchesCategory(t,filter.category))&&(!filter.topic||t.id===filter.topic)))return false;
  if(filter.type&&c.type!==filter.type)return false;
  if(filter.origin){
     if(filter.origin==='history'&&!(c.origin==='history'||c.history?.length))return false;
     else if(filter.origin!=='history'&&c.origin!==filter.origin)return false;
  }
- if(filter.priority&&c.priority!==filter.priority)return false;
  if(filter.sourceDate&&!c.history?.some(h=>h.date===filter.sourceDate))return false;
  if(filter.state==='star'&&!state.bookmarks[c.id])return false;
  if(filter.state==='weak'&&!(state.cards[c.id]&&['again','hard'].includes(state.cards[c.id].lastGrade)))return false;
@@ -162,6 +183,48 @@ function mergeProgress(base,local,remote){
 }
 function modeMatches(c,mode,stateFilter){return mode==='cases'?c.type==='case':mode==='practice'&&!['weak','star'].includes(stateFilter)?c.type!=='case':true;}
 
+/* The historical ledger describes skills, not verbatim identical questions.
+   Count one independent written variant once, never a reconstructed training PDF,
+   orally reported question, missing fragment or duplicate cross-reference.
+   The 4 Jan 2022 report contains TWO distinct variants (F and an unnamed one).
+   The scale below is an author/AI heuristic, NOT a calibrated probability. */
+function writtenEvidence(data){
+ const sources=makeIndex(data.sources||[]);
+ return (data.audit||[]).flatMap(a=>{
+   const s=sources[a.sourceId];
+   if(!s||!['historical-report','partial-scan','historical-scan','current-student-report'].includes(s.kind)||!['covered','related'].includes(a.status))return [];
+   const variant=s.id==='wiki-2022-01-04'?String(a.task).split('.')[0]:s.variant||'';
+   if(s.id==='wiki-2022-01-04'&&!['F','?'].includes(variant))return [];
+   // A dated scan and its report are not two independent observations.
+   const key=s.date+(variant?'/'+variant:'');
+   return [{...a,key,date:s.date,variant,fresh:s.kind==='current-student-report'}];
+ });
+}
+function rankStudyCards(data){
+ const topics=makeIndex(data.topics),evidence=writtenEvidence(data);
+ return data.cards.filter(c=>!c.examOnly).map(c=>{
+   const ts=topicCategories(c,topics).filter(t=>t.category!=='practice'),ids=new Set(ts.map(t=>t.id));
+   const themed=evidence.filter(a=>a.topicIds.some(tid=>ids.has(tid)));
+   const mapped=evidence.filter(a=>a.status==='covered'&&a.cardIds.includes(c.id)&&a.topicIds.some(tid=>ids.has(tid)));
+   const unique=rows=>[...new Set(rows.map(a=>a.key))].sort().reverse();
+   const occurrences=unique(mapped),themeOccurrences=unique(themed);
+   const current=ts.some(t=>t.scope==='core'),isCase=c.type==='case';
+   const sameFreshBlock=mapped.some(a=>a.fresh&&(String(a.task).startsWith('4.')===isCase));
+   const freshTheme=themed.some(a=>a.fresh);
+   const recent=mapped.some(a=>a.date>='2025-01-01'),n=occurrences.length;
+   let score;
+   if(!current){
+     // Intro/functional/Clean Code are current Courses lectures outside Materials.
+     // API and data architecture are older optional course PDFs, not current blocks.
+     score=ts.some(t=>['ex-oop-design','ex-functional-programming','ex-clean-code'].includes(t.id))?(n?4:3):1;
+   }else if(sameFreshBlock)score=n>1?10:9;
+   else if(freshTheme)score=n>1?9:8;
+   else if(n)score=Math.min(9,6+(n>=3?2:n>=2?1:0)+(recent?1:0));
+   else if(themeOccurrences.length)score=themeOccurrences.length>=2?7:6;
+   else score=['theory','diagram','case'].includes(c.type)?5:4;
+   return {id:c.id,score,occurrences,themeOccurrences,count:n};
+ }).sort((a,b)=>b.score-a.score||b.count-a.count||b.themeOccurrences.length-a.themeOccurrences.length||a.id.localeCompare(b.id));
+}
 function makeIndex(arr){let out=dict();for(const item of arr)out[item.id]=item;return out;}
-return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,searchText,cardMatches,buildQueue,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
+return {KEY,VERSION,DAY,MIN,INTERVALS,GRADES,CATEGORIES,SUBCATS,TYPES,ORIGINS,PRIORITIES,SECTIONS,WEIGHTS,dateKey,fresh,schedule,ratePreview,status,norm,priority,topicCategories,CATEGORY_SLICES,categoryGroups,categoryLabel,topicMatchesCategory,topicMatchesScope,searchText,cardMatches,writtenEvidence,rankStudyCards,buildQueue,stats,validateState,examScore,validateData,makeIndex,sameValue,mergeProgress,modeMatches};
 });
