@@ -197,4 +197,14 @@ check('only an empty Anki view schedules refresh and bypasses typing, reloads on
  assert.ok(app.includes('clearEmptyRefresh();syncNav()'));assert.ok(app.includes('nextAt!==null)planEmptyRefresh(nextAt)'));
  assert.ok(app.includes("randomMode()||currentId||document.visibilityState==='hidden'||textActive()"));assert.ok(app.includes("'visibilitychange'"));
 });
+check('study toolbar and filters span the same content width as the card; random restart belongs to pass status',()=>{
+ const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),css=fs.readFileSync(path.join(__dirname,'../style.css'),'utf8');
+ const stats=app.slice(app.indexOf('function practiceStats'),app.indexOf('function renderPractice'));
+ const controls=app.slice(app.indexOf('function renderPractice'),app.indexOf(' if(!c){',app.indexOf('function renderPractice')));
+ assert.ok(stats.includes('study-status random-status')&&stats.includes("'random-restart'")&&!controls.includes("'random-restart'"));
+ assert.ok(/\.mode-group\{[^}]*width:100%/.test(css)&&!css.includes('max-width:660px'));
+ assert.ok(/\.study-tools\{[^}]*display:block[^}]*width:100%/.test(css));
+ assert.ok(/\.study-tools>\.study-filters\{[^}]*width:100%/.test(css));
+ assert.ok(/\.random-status>progress\{[^}]*grid-column:1\/-1/.test(css)&&css.includes('grid-row:3;justify-self:start'));
+});
 console.log('Passed '+count+' assertions groups.');

@@ -23,7 +23,7 @@
 .progress-table{width:100%;border-collapse:collapse;font-size:13px}.progress-table th,.progress-table td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}.progress-table td.num,.progress-table th.num{text-align:right;font-variant-numeric:tabular-nums}.table-scroll{overflow:auto;max-height:34rem}.topic-progress{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.topic-progress progress{width:100%;height:8px;accent-color:var(--blue)}.smallinput{max-width:135px}.muted-link{color:var(--muted)}
 .statusbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px}.statusbar progress{width:100%;height:8px;accent-color:var(--blue)}
 .foot a{white-space:nowrap}.print-sheet{background:#fff;margin:14px 0;padding:24px;border:1px solid var(--line);border-radius:11px;color:#111;box-shadow:var(--shadow)}.print-sheet h1,.print-sheet h2,.print-sheet h3{letter-spacing:normal;color:#111}.print-sheet h2{border-bottom:1px solid #333;padding-bottom:5px;margin:18px 0 8px}.print-sheet h3{font-size:15px}.print-sheet p{white-space:pre-wrap;overflow-wrap:anywhere}.print-question{margin:10px 0 18px;font-size:13px}.print-lines{height:40px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 19px,#ccd2d9 19px,#ccd2d9 20px);margin:10px 0 7px}.print-lines.big{height:130px}.paper-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid #444;border-bottom:1px solid #444;padding:6px 0;font-size:12px}.paper-head{font-weight:750;font-size:13px;letter-spacing:.07em;color:#43546b}.paper-note{font-size:12px;color:#374151}
-@media(max-width:850px){.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.nav a{font-size:13px;padding:7px 8px}}
+@media(max-width:850px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.nav a{font-size:13px;padding:7px 8px}}
 @media(max-width:600px){.shell{width:calc(100% - 24px)}.toprow .course-tag{font-size:9px;white-space:normal}.brand-note{display:none}.nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}.nav a{padding:8px 4px;white-space:normal}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters .wide{grid-column:1/-1}.grid3,.grid2{grid-template-columns:1fr}.rankrow{gap:9px}.rankrow .btn{width:auto}.ranknum{min-width:24px}.qhead,.body{padding:16px}.qhead h2{font-size:20px}.diagram{font-size:11px;padding:8px}.topic-progress{grid-template-columns:1fr auto}.topic-progress progress{grid-row:2;grid-column:1 / -1}.exam-score{position:static}.print-sheet{padding:13px}.section-head{flex-wrap:wrap}}
 @media print{
  @page{size:A4;margin:13mm 15mm 15mm}
@@ -74,21 +74,23 @@ input[type=search]{font:inherit;border:1px solid #b7c5d8;border-radius:8px;paddi
  .btn{min-height:44px;border-radius:8px;font-size:14px}
  .btn.quiet{color:var(--muted);background:transparent;box-shadow:none;font-weight:550}
  .study-controls{margin-bottom:14px}
- .mode-group{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#e7edf5;border-radius:10px;max-width:660px}
- .mode-group .btn{width:100%;border:1px solid transparent;background:transparent;color:#435b77;min-height:44px;line-height:1.35;font-weight:650;padding:8px 10px}
+ .mode-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;background:#e7edf5;border-radius:10px;width:100%}
+ .mode-group .btn{width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;border:1px solid transparent;background:transparent;color:#435b77;min-height:44px;line-height:1.35;font-weight:650;padding:8px 10px}
  .mode-group .btn[aria-pressed=true]{background:white;border-color:#aec6f2;color:#1955d5;box-shadow:0 1px 5px #253c6318}
  .mode-group .btn:hover{background:#f5f8fc}
- .study-tools{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:7px 0}
- .study-tools>.study-filters{flex:1 1 0;min-width:0}
+ .study-tools{display:block;width:100%;margin:7px 0}
+ .study-tools>.study-filters{width:100%;min-width:0}
  .study-filters>summary{min-height:42px;padding:9px 0;color:#315581;font-size:14px;overflow-wrap:anywhere}
  .filter-choice{color:var(--muted);font-weight:500;margin-left:6px}
  .filter-choice:before{content:"· ";color:#73839a}
- .study-tools>.btn{align-self:flex-start;flex-shrink:0;min-height:42px}
  .study-filters[open]>.filters{border:1px solid var(--line);border-radius:10px;background:#fff;padding:12px;margin:0 0 5px}
  .study-status{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
  .study-status strong{color:var(--text);font-variant-numeric:tabular-nums}
  .study-status progress,.progress-main>progress,.topic-progress progress{appearance:none;display:block;width:100%;height:8px;border:0;border-radius:6px;overflow:hidden;background:#dce5f1;color:var(--blue)}
- .study-status progress{flex:1 1 150px;min-width:0}
+ .random-status{display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:12px;row-gap:7px;width:100%}
+ .random-status>div{min-width:0;overflow-wrap:anywhere}
+ .random-status>.btn{justify-self:end;margin:0}
+ .random-status>progress{grid-column:1/-1;min-width:0}
  progress::-webkit-progress-bar{background:#dce5f1;border-radius:6px}
  progress::-webkit-progress-value{background:var(--blue);border-radius:6px}
  progress::-moz-progress-bar{background:var(--blue);border-radius:6px}
@@ -176,14 +178,12 @@ input[type=search]{font:inherit;border:1px solid #b7c5d8;border-radius:8px;paddi
  .nav a{font-size:12px;white-space:normal;line-height:1.2;padding:6px 3px;min-height:44px;text-align:center}
  main{padding-top:13px}
  .intro{margin-bottom:10px}
- .mode-group{grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-width:none}
  .mode-group .btn{font-size:12px;min-height:46px;padding:6px}
- .study-tools{gap:5px;flex-wrap:wrap}
- .study-tools>.study-filters{flex:1 1 100%;width:100%}
- .study-tools>.btn{margin-top:-2px;min-height:44px}
+ .random-status{grid-template-columns:minmax(0,1fr);row-gap:6px}
+ .random-status>progress{grid-row:2}
+ .random-status>.btn{grid-row:3;justify-self:start}
  .filter-choice{margin-left:3px}
  .study-filters>summary{min-height:44px}
- .study-status progress{flex:1 1 100%}
  .mode-hint{font-size:11px}
  .qhead,.body{padding:13px 14px}
  .qhead h2{font-size:20px;line-height:1.4}

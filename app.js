@@ -209,7 +209,7 @@ function currentQueue(list){
 function practiceStats(list,queue){
  if(randomMode()){
    const done=randomPasses[route]?.done.length||0,total=done+queue.length;
-   return '<div class="study-status"><div><strong>'+done+' / '+total+'</strong> prošlých (i přeskočené) · '+queue.length+' zbývá</div><progress max="'+Math.max(1,total)+'" value="'+done+'" aria-label="Průchod náhodnou sérií"></progress></div>';
+   return '<div class="study-status random-status"><div><strong>'+done+' / '+total+'</strong> prošlých (i přeskočené) · '+queue.length+' zbývá</div>'+btn('Nová náhodná série','random-restart',{className:'quiet'})+'<progress max="'+Math.max(1,total)+'" value="'+done+'" aria-label="Průchod náhodnou sérií"></progress></div>';
  }
  const due=queue.filter(c=>!!state.cards[c.id]).length,newCount=queue.length-due;
  return '<div class="study-status"><div>Dnes k procvičení: <strong>'+newCount+'</strong> nových · <strong>'+due+'</strong> k opakování · '+list.length+' ve výběru</div></div>';
@@ -220,8 +220,7 @@ function renderPractice(){
  const c=currentId?cards[currentId]:null,random=randomMode();
  let html=intro(isCases?'Praktické úlohy':'Procvičování');
  html+='<section class="study-controls"><div class="mode-group" role="group" aria-label="Režim učení">'+btn('Anki – intervalové opakování','study-mode',{id:'anki',pressed:!random})+btn('Všechny otázky náhodně','study-mode',{id:'random',pressed:random})+'</div>'+
- '<div class="study-tools"><details class="study-filters" data-filter-panel'+(filterOpen[route]?' open':'')+'><summary>'+filterSummary(route)+'</summary>'+renderFilters(route)+'</details>'+
- (random?btn('Nová náhodná série','random-restart',{className:'quiet'}):'')+'</div>'+practiceStats(list,queue)+
+ '<div class="study-tools"><details class="study-filters" data-filter-panel'+(filterOpen[route]?' open':'')+'><summary>'+filterSummary(route)+'</summary>'+renderFilters(route)+'</details></div>'+practiceStats(list,queue)+
  '<p class="mode-hint">'+(random?'Každá otázka jednou, bez denního limitu. Hodnocení se ukládá i pro Anki.':'Termín dalšího opakování určí tvoje hodnocení automaticky.')+'</p></section>';
  if(!c){
    const completed=random&&!!randomPasses[route]?.done.length,nextAt=random?null:nextAnkiAvailability(route,list),hasQuestions=list.length>0||nextAt!==null;
