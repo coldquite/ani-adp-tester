@@ -169,6 +169,23 @@ function wakeEmptyStudy(force=false){
 document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState!=='hidden')wakeEmptyStudy(true);});
 window.addEventListener('focus',()=>wakeEmptyStudy(true));
 view.addEventListener('focusout',()=>{if(emptyRefreshAt!==null&&time()>=emptyRefreshAt)setTimeout(()=>wakeEmptyStudy(),0);});
+function studyMetadata(c){
+ const linked=M.topicCategories(c,topics);
+ const unique=values=>[...new Set(values.filter(Boolean))].join(' · ');
+ const categories=linked.map(t=>{
+   const slice=M.CATEGORY_SLICES[t.category]?.find(([id])=>M.topicMatchesCategory(t,t.category+'/'+id));
+   return [categoryLabels[t.category],slice?.[1]].filter(Boolean).join(' / ');
+ });
+ if(c.type==='case')categories.unshift(categoryLabels.practice);
+ const fields=[
+   ['Kategorie',unique(categories)],
+   ['Původ otázky',M.PROVENANCES[M.provenance(c)]],
+   ['Téma / vzor',unique(linked.map(t=>t.label))],
+   ['Termín v historii',unique((c.history||[]).map(h=>h.date))],
+   ['Stav',stateLabels[cardStatus(c)]]
+ ];
+ return '<dl class="study-meta">'+fields.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value||'—')+'</dd></div>').join('')+'</dl>';
+}
 function renderSearch(f){return '<label class="field wide">Hledat<input data-filter="q" type="search" value="'+esc(f.q)+'" placeholder="Např. Visitor, DIP, DDS…" autocomplete="off" maxlength="200"></label>';}
 function renderFilters(mode){
  const f=getFilter(mode),base=matchingBase(mode),scoped=base.filter(c=>c.topicIds.some(id=>M.topicMatchesScope(topics[id],f.scope))),tids=new Set(scoped.flatMap(c=>c.topicIds));
@@ -230,7 +247,7 @@ function renderPractice(){
    '<div class="actions">'+(!random&&skipSet.size?btn('Vrátit přeskočené','anki-unskip'): '')+(!hasQuestions?btn('Vyčistit filtry','clear-filter',{id:'empty'}):'')+btn('Můj pokrok','go-progress')+'</div></section>';view.innerHTML=html;if(nextAt!==null)planEmptyRefresh(nextAt);return;
  }
  const r=state.cards[c.id];
- html+='<article class="qcard"><header class="qhead"><div class="q-meta"><span>'+c.points+' b. cvičně · '+txt(stateLabels[cardStatus(c)])+'</span>'+btn(state.bookmarks[c.id]?'★ Uloženo':'☆ Záložka','bookmark',{id:c.id,pressed:!!state.bookmarks[c.id],className:'stars'})+'</div><h2 id="study-question" tabindex="-1">'+txt(c.prompt)+'</h2></header><div class="body">'+diagram(c.questionDiagram)+
+ html+='<article class="qcard"><header class="qhead"><div class="q-meta"><span>'+c.points+' b. cvičně</span>'+btn(state.bookmarks[c.id]?'★ Uloženo':'☆ Záložka','bookmark',{id:c.id,pressed:!!state.bookmarks[c.id],className:'stars'})+'</div><h2 id="study-question" tabindex="-1">'+txt(c.prompt)+'</h2></header>'+studyMetadata(c)+'<div class="body">'+diagram(c.questionDiagram)+
  '<label class="field"><span>Moje odpověď&nbsp;<span class="optional">(volitelně)</span></span><textarea id="practice-draft" class="textdraft" data-card-draft="'+esc(c.id)+'" maxlength="30000" placeholder="Zapiš vlastní odpověď…">'+txt(state.drafts[c.id]||'')+'</textarea></label>';
  if(!revealed)html+='<div class="study-actions">'+btn('Přeskočit','skip-card')+btn('Zobrazit odpověď','show-answer',{primary:true})+'</div><p class="key-hint">Mezerník: zobrazit odpověď</p>';
  else html+=answer(c,{expanded:false,rubricOpen:false,practice:true})+'<section class="rating"><h3 id="study-rating" tabindex="-1">Jak dobře jsem odpověděl/a?</h3><div class="grades">'+M.GRADES.map((g,i)=>'<button type="button" class="grade" data-action="rate" data-grade="'+g+'"><b>'+gradeLabels[g]+'</b><small>'+M.ratePreview(r,g,time())+' · '+(i+1)+'</small></button>').join('')+'</div><div class="study-actions rating-footer"><span class="key-hint">Klávesy 1–4</span>'+btn('Přeskočit bez hodnocení','skip-card',{className:'quiet'})+'</div></section>';
