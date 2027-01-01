@@ -89,7 +89,7 @@ function categoryGroups(eligible,hasCases=false){
 }
 function topicMatchesScope(t,scope){return scope&&scope!=='all'?t.scope===scope:t.scope!=='archive';}
 
-function searchText(card,topics){return norm([card.prompt,card.short,card.long,card.concepts?.join(' '),card.history?.map(h=>[h.date,h.variant,h.note].join(' ')).join(' '),topicCategories(card,topics).map(t=>[t.label,t.id,t.subcategory].join(' ')).join(' ')].join(' '));}
+function searchText(card,topics){return norm([card.prompt,card.short,card.long,card.examNotes,card.concepts?.join(' '),card.history?.map(h=>[h.date,h.variant,h.note].join(' ')).join(' '),topicCategories(card,topics).map(t=>[t.label,t.id,t.subcategory].join(' ')).join(' ')].join(' '));}
 function cardMatches(c,filter,topics,state,now,opts={}){
  if(c.examOnly&&!opts.includeExam)return false;
  const ts=topicCategories(c,topics);
