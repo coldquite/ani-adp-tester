@@ -212,7 +212,7 @@ function historyBlock(c){
 }
 function answer(c,opts={}){
  return '<div class="answer">'+(opts.practice?'<p class="answer-topic">'+txt(topicList(c))+'</p>':'')+'<h3'+(opts.practice?' id="study-answer" tabindex="-1"':'')+'>Krátká odpověď</h3>'+prose(c.short)+
- '<details class="detail"'+(opts.expanded?' open':'')+'><summary>Podrobná odpověď a případný diagram</summary>'+prose(c.long)+diagram(c.diagram)+'</details>'+
+ '<details class="detail"'+(opts.expanded?' open':'')+'><summary>Podrobná odpověď a případný diagram</summary>'+prose(c.long)+diagram(c.diagram)+(c.examNotes?'<details><summary>Další podrobnosti ke zkoušce</summary>'+prose(c.examNotes)+'</details>':'')+'</details>'+
  '<details'+(opts.rubricOpen?' open':'')+'><summary>Tréninková kritéria ('+c.points+' b.)</summary>'+rubric(c)+'</details>'+
  (opts.showSources===false?'':'<details class="source-panel"><summary>Původ otázky a zdroje</summary>'+sourceList(c)+historyBlock(c)+'</details>')+'</div>';
 }
